@@ -25,10 +25,18 @@ try {
     }
     else {
         # The detection key first, so a half-finished removal is not reported as installed.
-        Remove-Item -Path 'HKCU:\Software\SupportToolkit' -Recurse -Force -ErrorAction SilentlyContinue
+        # What is already gone is fine; what cannot be removed fails the uninstall.
+        $key = 'HKCU:\Software\SupportToolkit'
+
+        if (Test-Path -LiteralPath $key) {
+            Remove-Item -LiteralPath $key -Recurse -Force
+        }
 
         $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SupportToolkit'
-        Remove-Item -LiteralPath $menu -Recurse -Force -ErrorAction SilentlyContinue
+
+        if (Test-Path -LiteralPath $menu) {
+            Remove-Item -LiteralPath $menu -Recurse -Force
+        }
 
         if (Test-Path -LiteralPath $target) {
             Remove-Item -LiteralPath $target -Recurse -Force
