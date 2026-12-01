@@ -169,6 +169,7 @@ public class UsageHistoryLookupTests
         Assert.False(web.Start(Row(session, 1), 10));
 
         await source.Started.Task;
+        Assert.Equal("Working on it", web.Step);
         web.Cancel();
 
         Assert.True(await web.CloseAsync(TimeSpan.FromSeconds(10)));
@@ -305,9 +306,11 @@ public class UsageHistoryLookupTests
         public async Task<UsageHistoryReading> ReadAsync(
             IReadOnlyCollection<string> tenantIds,
             UsageHistoryPeriod period,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Action<string>? progress = null)
         {
             Calls++;
+            progress?.Invoke("Working on it");
             Tenants = tenantIds;
             Started.TrySetResult();
 

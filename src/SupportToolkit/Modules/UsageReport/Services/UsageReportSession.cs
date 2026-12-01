@@ -101,6 +101,18 @@ public sealed class UsageReportSession
         }
     }
 
+    /// <summary>What an operator should know before a lookup, or null.</summary>
+    public string? HistoryNote
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _history?.Note;
+            }
+        }
+    }
+
     /// <summary>The row's last lookup, or null.</summary>
     public UsageHistoryLookup? GetHistory(UsageReportRow row)
     {
@@ -121,7 +133,8 @@ public sealed class UsageReportSession
     public async Task<UsageHistoryLookup?> LookUpHistoryAsync(
         UsageReportRow row,
         int days,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(row);
 
@@ -147,7 +160,7 @@ public sealed class UsageReportSession
 
         try
         {
-            var lookup = await ReadAsync(source, row, period, cancellationToken);
+            var lookup = await ReadAsync(source, row, period, progress, cancellationToken);
 
             lock (_lock)
             {
@@ -173,13 +186,14 @@ public sealed class UsageReportSession
         IUsageHistorySource source,
         UsageReportRow row,
         UsageHistoryPeriod period,
+        Action<string>? progress,
         CancellationToken cancellationToken)
     {
         UsageHistoryReading reading;
 
         try
         {
-            reading = await source.ReadAsync(row.TenantIds, period, cancellationToken);
+            reading = await source.ReadAsync(row.TenantIds, period, cancellationToken, progress);
         }
         catch (Exception exception)
         {

@@ -428,7 +428,7 @@ If a request times out, fails, or returns an invalid response, ticket creation m
 SupportToolkit usage-report [--names]
 ```
 
-Every month, finance compares each customer's Acronis storage with what Business Central bills for backup. The usage report does that comparison: one row per customer with an active backup subscription, the billed quantity and amount next to Acronis's storage, and the difference. It is also a page in the [Web UI](#web-ui) (**Generate report**). It only reads, and nothing is saved: the report is kept in memory until the next run or until the program exits.
+Every month, finance compares each customer's Acronis storage with what Business Central bills for backup. The usage report does that comparison: one row per customer with an active backup subscription, the billed quantity and amount next to Acronis's storage, and the difference. It is also a page in the [Web UI](#web-ui) (**Generate report**). Generating it only reads, and nothing is saved: the report is kept in memory until the next run or until the program exits.
 
 **What is read.**
 
@@ -458,6 +458,17 @@ A selected system the usage report cannot read is reported as unavailable; it ne
 Missing or unusable data is unknown with a reason, never zero.
 
 **Caveat.** Acronis describes these usage figures as refreshed every few hours and not meant for billing; the report's notes (in the detailed view, and in the console summary) say so. Check a few customers against the portal and Business Central before relying on it.
+
+**Usage history (web page).** Each customer in the report has a **Look up usage history** button, for when usage has changed and the report only shows today's figure. Nothing is looked up until it is pressed, one lookup runs at a time, and the result is kept in memory with the report.
+
+- It shows total, backup and Microsoft 365 storage per day (30 to 365 days, 90 by default, ending yesterday): first and last day, change, average, peak and largest one-day drop. Storage is a level, so days are never added together.
+- **Acronis** offers past usage only through a usage report, so a lookup **writes to Acronis**: it creates one temporary report per tenant (run once, saved, no recipients), reads it, deletes it and checks that it is gone. It often takes a few minutes, and gives up after 30 for each tenant. Acronis is busiest in the first days of a month, when a report can take much longer. The page shows what the lookup is waiting for. It uses the profile's Acronis connection through a transport of its own that allows only this; every other Acronis read still goes through the read-only transport.
+- Cancel and Exit clean up first. Closing the console window, ending the process or losing power during a lookup can leave a temporary report in Acronis. Whenever one may remain, the page says so.
+- A day is unknown, never zero, when it is missing, when total is not backup + Microsoft 365, when the value is missing, repeated, negative or not in bytes, or when the customer has storage on another Acronis edition than per workload (not supported yet). A customer with several tenants needs all of them for a day. A fall across unknown days is a change, not a one-day drop.
+- How far back Acronis's history goes is not documented; dates it has none for are refused, and the page says to try a later start.
+- **Duplicati** keeps no history that can be read, and the page says so.
+
+`dev acronis-usage-history --production --tenant <name or id>` runs one such report by hand and prints what it contains without figures or names. It asks before creating anything.
 
 **Configuration**, per profile. The item number below is fictional:
 

@@ -270,6 +270,120 @@ public class AcronisUsageHistorySourceTests
         Assert.Empty(reading.Notices);
     }
 
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("generation_error")]
+    public async Task AFailureStatus_EndsTheWaitAtOnce(string status)
+    {
+        var waits = 0;
+        var fake = new Fake { Status = status };
+
+        var reading = await LookUpAsync(fake, delay: (_, _) => { waits++; return Task.CompletedTask; });
+
+        Assert.Equal("Acronis could not generate the report", reading.Problem);
+        Assert.Equal((0, 1), (waits, fake.Deleted));
+    }
+
+    [Theory]
+    [InlineData(4, UsageHistoryStatus.Read)]
+    [InlineData(5, UsageHistoryStatus.Failed)]
+    public async Task AFewFailedStatusChecks_DoNotEndTheWait(int failures, UsageHistoryStatus expected)
+    {
+        var fake = new Fake { FailChecks = failures };
+
+        Assert.Equal(expected, (await LookUpAsync(fake)).Status);
+        Assert.Equal(1, fake.Deleted);
+    }
+
+    [Fact]
+    public async Task ARefusedStatusCheck_EndsTheWait()
+    {
+        var fake = new Fake { FailChecks = 1, CheckStatus = HttpStatusCode.Forbidden };
+
+        Assert.Equal(UsageHistoryStatus.Failed, (await LookUpAsync(fake)).Status);
+        Assert.Equal(1, fake.Deleted);
+    }
+
+    [Theory]
+    [InlineData(2, 0)]
+    [InlineData(3, 1)]
+    public async Task AFailedDelete_IsTriedAgain(int failures, int notices)
+    {
+        var reading = await LookUpAsync(new Fake { FailDeletes = failures });
+
+        Assert.Equal(UsageHistoryStatus.Read, reading.Status);
+        Assert.Equal(notices, reading.Notices.Count);
+    }
+
+    [Fact]
+    public async Task ADeleteThatWorkedButAnsweredBadly_LeavesNoDoubt()
+    {
+        var fake = new Fake { FailDeletes = 1, DeletesAnyway = true };
+
+        Assert.Empty((await LookUpAsync(fake)).Notices);
+        Assert.Equal(1, fake.Deleted);
+    }
+
+    [Fact]
+    public async Task TheSteps_AreTold_WithTheTenant()
+    {
+        var steps = new List<string>();
+
+        await LookUpAsync(new Fake(), [Tenant, Second], progress: steps.Add);
+
+        Assert.Equal("Asking Acronis for the report (tenant 1 of 2)", steps[0]);
+        Assert.Equal("Deleting the temporary report (tenant 2 of 2)", steps[^1]);
+        Assert.Contains("Waiting for Acronis to generate the report (tenant 2 of 2)", steps);
+    }
+
+    [Fact]
+    public async Task ItAsksLessOften_AndGivesUpAfterThirtyMinutes()
+    {
+        var time = new MovingTime();
+        var pauses = new List<double>();
+        var fake = new Fake { Status = "generating" };
+
+        var reading = await LookUpAsync(
+            fake,
+            delay: (pause, _) =>
+            {
+                pauses.Add(pause.TotalSeconds);
+                time.Now += pause;
+                return Task.CompletedTask;
+            },
+            time: time);
+
+        Assert.Equal("the report was not ready in time", reading.Problem);
+        Assert.Equal([5, 15, 30], pauses.Distinct());
+        Assert.Equal(1800, pauses.Sum());
+        Assert.Equal(1, fake.Deleted);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public void TheNote_WarnsInTheFirstDaysOfAMonth(int day, bool warns)
+    {
+        var source = new AcronisUsageHistorySource(
+            AcronisOptions.Create("https://acronis.invalid", "synthetic-client", "synthetic-secret"),
+            time: new MovingTime { Now = new DateTimeOffset(2026, 12, day, 8, 0, 0, TimeSpan.Zero) });
+
+        Assert.Equal(warns, source.Note.Contains("expect a longer wait"));
+        Assert.Contains("30", source.Note);
+    }
+
+    private sealed class MovingTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override long GetTimestamp() => Now.UtcTicks;
+    }
+
     [Fact]
     public async Task AnUnreadableReport_IsStillDeleted()
     {
@@ -340,12 +454,15 @@ public class AcronisUsageHistorySourceTests
         Fake fake,
         string[]? tenants = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        Action<string>? progress = null,
+        TimeProvider? time = null) =>
         new AcronisUsageHistorySource(
                 AcronisOptions.Create("https://acronis.invalid", "synthetic-client", "synthetic-secret"),
                 options => AcronisUsageReportHttpPipeline.Create(options, fake),
-                delay: delay ?? ((_, _) => Task.CompletedTask))
-            .ReadAsync(tenants ?? [Tenant], Period, cancellationToken);
+                time,
+                delay ?? ((_, _) => Task.CompletedTask))
+            .ReadAsync(tenants ?? [Tenant], Period, cancellationToken, progress);
 
     private sealed class Fake : HttpMessageHandler
     {
@@ -359,6 +476,10 @@ public class AcronisUsageHistorySourceTests
         public string Status { get; init; } = "saved";
         public string? Content { get; init; }
         public Action? WhileCreating { get; init; }
+        public int FailChecks { get; set; }
+        public HttpStatusCode CheckStatus { get; init; } = HttpStatusCode.ServiceUnavailable;
+        public int FailDeletes { get; set; }
+        public bool DeletesAnyway { get; init; }
         public int FailCreateNumber { get; init; }
         public string CreateBody { get; init; } = "";
         public HttpStatusCode CreateStatus { get; init; } = HttpStatusCode.OK;
@@ -401,6 +522,21 @@ public class AcronisUsageHistorySourceTests
             }
 
             var report = parts[3];
+
+            if (request.Method == HttpMethod.Delete && FailDeletes-- > 0)
+            {
+                if (DeletesAnyway)
+                {
+                    _deleted.Add(report);
+                }
+
+                return Answer("", HttpStatusCode.ServiceUnavailable);
+            }
+
+            if (parts.Length == 5 && FailChecks-- > 0)
+            {
+                return Answer("", CheckStatus);
+            }
 
             if (request.Method == HttpMethod.Delete)
             {

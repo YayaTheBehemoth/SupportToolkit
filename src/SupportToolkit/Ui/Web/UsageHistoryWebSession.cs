@@ -36,6 +36,9 @@ public sealed class UsageHistoryWebSession
     /// <summary>Cancel was asked for and the lookup is still cleaning up.</summary>
     public bool IsStopping { get; private set; }
 
+    /// <summary>What the lookup is doing, or null.</summary>
+    public string? Step { get; private set; }
+
     public TimeSpan Elapsed
     {
         get
@@ -64,6 +67,7 @@ public sealed class UsageHistoryWebSession
 
             Row = row;
             IsStopping = false;
+            Step = null;
             _started = _time.GetTimestamp();
             _cancellation = new CancellationTokenSource();
 
@@ -120,11 +124,17 @@ public sealed class UsageHistoryWebSession
         }
     }
 
+    private void Report(string step)
+    {
+        Step = step;
+        Changed?.Invoke();
+    }
+
     private async Task RunAsync(UsageReportRow row, int days, CancellationToken cancellationToken)
     {
         try
         {
-            await _report.LookUpHistoryAsync(row, days, cancellationToken);
+            await _report.LookUpHistoryAsync(row, days, cancellationToken, Report);
         }
         finally
         {

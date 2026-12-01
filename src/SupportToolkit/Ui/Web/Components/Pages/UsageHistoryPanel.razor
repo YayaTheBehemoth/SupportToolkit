@@ -1,0 +1,211 @@
+@* One row's usage history: looked up only when the button is pressed. The
+   rules (what is unknown, what a drop is) are in the module. *@
+
+@implements IDisposable
+
+<div class="history">
+    <h4>Usage history</h4>
+
+    @if (Looking)
+    {
+        <p>
+            <strong>@(Web.History.IsStopping ? "Stopping and cleaning up..." : (Web.History.Step ?? "Looking up") + "...")</strong>
+            @Clock(Web.History.Elapsed)
+            @if (!Web.History.IsStopping)
+            {
+                <button type="button" class="secondary" @onclick="Web.History.Cancel">Cancel</button>
+            }
+        </p>
+        @if (Web.Report.HistoryNote is { } waitNote)
+        {
+            <p class="muted">@waitNote</p>
+        }
+        <p class="muted">You can keep using the page. Don't close SupportToolkit's window meanwhile; use Cancel or Exit, so it can clean up.</p>
+    }
+    else if (Web.Report.CanLookUpHistory(Row))
+    {
+        <p>
+            <label>
+                Period
+                <select @bind="_days" disabled="@(Web.History.Row is not null)">
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="180">180 days</option>
+                    <option value="365">365 days</option>
+                </select>
+            </label>
+            <button type="button" disabled="@(Web.History.Row is not null)" @onclick="LookUp">Look up usage history</button>
+            @if (Web.History.Row is not null)
+            {
+                <span class="muted">Another lookup is running; one runs at a time.</span>
+            }
+        </p>
+        @if (Web.Report.HistoryNote is { } note)
+        {
+            <p class="muted">@note</p>
+        }
+    }
+    else
+    {
+        <p class="muted">@(Row.TenantIds.Count == 0 ? "No tenant is matched, so there is no history to look up." : $"{Systems.Backup} keeps no usage history that can be read.")</p>
+    }
+
+    @if (!Looking && Web.Report.GetHistory(Row) is { } lookup)
+    {
+        @if (lookup.History is not { } history)
+        {
+            <div class="banner @(lookup.Status == UsageHistoryStatus.Failed ? "bad" : "warn")">
+                <strong>@(lookup.Status == UsageHistoryStatus.Failed ? "The history could not be read." : "No history.")</strong>
+                <span>@lookup.Problem</span>
+            </div>
+        }
+        else
+        {
+            <p class="muted">
+                @Date(history.Period.Start) to @Date(history.Period.End) (@history.Period.Days days), each day as @Systems.Backup recorded it.
+            </p>
+
+            @if (!history.Total.IsComplete)
+            {
+                <div class="banner warn">
+                    <strong>@history.Total.UnknownDays of @history.Period.Days days @(history.Total.UnknownDays == 1 ? "is" : "are") unknown.</strong>
+                    <span>Unknown is not zero: the real peak or drop may be larger. Reason: @string.Join("; ", history.Total.Problems).</span>
+                </div>
+            }
+
+            @if (history.Total.KnownDays > 0)
+            {
+                <UsageHistoryChart Days="history.Days" Terabytes="Tb" />
+            }
+
+            <table>
+                <thead>
+                <tr>
+                    <th>Figure</th><th class="num">First day</th><th class="num">Last day</th><th class="num">Change</th>
+                    <th class="num">Average</th><th class="num">Peak</th><th class="num">Largest one-day drop</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var (label, figure) in new[] { ("Total", history.Total), ("Backup", history.Backup), ("Microsoft 365", history.Microsoft365) })
+                {
+                    <tr>
+                        <td>
+                            @label
+                            @if (figure.UnknownDays > 0)
+                            {
+                                <small>@figure.UnknownDays day(s) unknown</small>
+                            }
+                        </td>
+                        @Point(figure.First)
+                        @Point(figure.Last)
+                        <td class="num">@Change(figure)</td>
+                        <td class="num">@Shown(figure.AverageBytes)</td>
+                        @Point(figure.Peak)
+                        <td class="num">
+                            @if (figure.LargestDrop is { } drop)
+                            {
+                                <text>&minus;@Shown(drop.Bytes)</text>
+                                <small>@Date(drop.From) to @Date(drop.To)</small>
+                            }
+                            else
+                            {
+                                <text>@(figure.KnownDays < 2 ? "unknown" : figure.IsComplete ? "none" : "none seen")</text>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+
+            <details>
+                <summary>Every day</summary>
+                <table>
+                    <thead><tr><th>Day</th><th class="num">Total</th><th class="num">Backup</th><th class="num">Microsoft 365</th><th>Note</th></tr></thead>
+                    <tbody>
+                    @foreach (var day in history.Days.Reverse())
+                    {
+                        <tr>
+                            <td>@Date(day.Day)</td>
+                            <td class="num"><Storage Gb="day.Total.Gb" Terabytes="Tb" Unit="true" /></td>
+                            <td class="num"><Storage Gb="day.Backup.Gb" Terabytes="Tb" Unit="true" /></td>
+                            <td class="num"><Storage Gb="day.Microsoft365.Gb" Terabytes="Tb" Unit="true" /></td>
+                            <td>@string.Join("; ", new[] { day.Total, day.Backup, day.Microsoft365 }.Select(figure => figure.Problem).OfType<string>().Distinct())</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </details>
+        }
+    }
+</div>
+
+@code {
+    private static readonly System.Globalization.CultureInfo Invariant =
+        System.Globalization.CultureInfo.InvariantCulture;
+
+    private int _days = UsageHistoryPeriod.DefaultDays;
+    private System.Threading.Timer? _clock;
+
+    [Parameter, EditorRequired] public UsageReportRow Row { get; set; } = default!;
+
+    [Parameter, EditorRequired] public UsageReportWebSession Web { get; set; } = default!;
+
+    [Parameter, EditorRequired] public UsageSystemNames Systems { get; set; } = default!;
+
+    private bool Tb => Systems.BackupShowsTerabytes;
+
+    private bool Looking => ReferenceEquals(Web.History.Row, Row);
+
+    protected override void OnInitialized()
+    {
+        Web.History.Changed += OnChanged;
+
+        // Only redraws, once a second, while this row's lookup runs.
+        _clock = new System.Threading.Timer(
+            _ =>
+            {
+                if (Looking)
+                {
+                    OnChanged();
+                }
+            },
+            null,
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(1));
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void LookUp() => Web.History.Start(Row, _days);
+
+    private RenderFragment Point(UsageHistoryPoint? point) =>
+        @<td class="num">@Shown(point?.Bytes)@if (point is not null) { <small>@Date(point.Day)</small> }</td>;
+
+    private string Shown(decimal? bytes) =>
+        bytes is { } known ? StorageDisplay.AsShown(known / UsageMeasurement.BytesPerGb, Tb) : "unknown";
+
+    /// <summary>In exact GB, as the report's difference is.</summary>
+    private static string Change(UsageHistoryFigure figure)
+    {
+        if (figure.ChangeBytes is not { } change)
+        {
+            return "unknown";
+        }
+
+        var gb = (change / UsageMeasurement.BytesPerGb).ToString("+#,##0.00;-#,##0.00;0.00", Invariant) + " GB";
+
+        return figure.First!.Bytes > 0m
+            ? $"{gb} ({(change / figure.First.Bytes * 100m).ToString("+0.0;-0.0;0.0", Invariant)} %)"
+            : gb;
+    }
+
+    private static string Clock(TimeSpan time) => $"{(int)time.TotalMinutes}:{time.Seconds:00}";
+
+    private static string Date(DateOnly day) => day.ToString("yyyy-MM-dd", Invariant);
+
+    public void Dispose()
+    {
+        _clock?.Dispose();
+        Web.History.Changed -= OnChanged;
+    }
+}

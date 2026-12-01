@@ -217,8 +217,17 @@ public static class AcronisUsageHistoryReader
 /// </summary>
 public sealed class AcronisUsageHistorySource : IUsageHistorySource
 {
-    /// <summary>Seen in production: 21 to 185 seconds.</summary>
-    private static readonly TimeSpan Wait = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// Seen in production: 21 to 185 seconds on an ordinary day, and over
+    /// ten minutes without a result on the first of a month.
+    /// </summary>
+    private static readonly TimeSpan Wait = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Acronis says it processes many reports, its own billing included, in
+    /// the first days of a month.
+    /// </summary>
+    private const int BusyUntilDay = 3;
 
     private readonly AcronisOptions _options;
     private readonly Func<AcronisOptions, HttpClient> _transport;
@@ -236,6 +245,14 @@ public sealed class AcronisUsageHistorySource : IUsageHistorySource
         _time = time;
         _delay = delay;
     }
+
+    public string Note =>
+        "This creates a temporary usage report in Acronis, reads it and deletes it again. " +
+        "Nothing is emailed. It often takes a few minutes, and at most " +
+        $"{Wait.TotalMinutes:0} for each tenant." +
+        ((_time ?? TimeProvider.System).GetUtcNow().Day <= BusyUntilDay
+            ? " Acronis is busiest in the first days of a month, so expect a longer wait today."
+            : "");
 
     /// <summary>
     /// With the profile's Acronis connection (decided November 30, 2026).
@@ -259,7 +276,8 @@ public sealed class AcronisUsageHistorySource : IUsageHistorySource
     public async Task<UsageHistoryReading> ReadAsync(
         IReadOnlyCollection<string> tenantIds,
         UsageHistoryPeriod period,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(tenantIds);
         ArgumentNullException.ThrowIfNull(period);
@@ -280,8 +298,12 @@ public sealed class AcronisUsageHistorySource : IUsageHistorySource
             _time,
             _delay);
 
-        foreach (var tenant in tenants)
+        foreach (var (tenant, index) in tenants.Select((tenant, index) => (tenant, index)))
         {
+            var which = tenants.Length == 1 ? "" : $" (tenant {index + 1} of {tenants.Length})";
+
+            progress?.Invoke("Asking Acronis for the report" + which);
+
             var outcome = await report.RunAsync(
                 tenant,
                 AcronisTemporaryUsageReport.OwnLevel,
@@ -289,7 +311,8 @@ public sealed class AcronisUsageHistorySource : IUsageHistorySource
                 period.End,
                 Wait,
                 root => byTenant[tenant] = AcronisUsageHistoryReader.Read(root, tenant, period),
-                cancellationToken);
+                cancellationToken,
+                step => progress?.Invoke(step + which));
 
             if (outcome.MayRemain)
             {

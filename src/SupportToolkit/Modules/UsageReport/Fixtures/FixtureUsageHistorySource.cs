@@ -12,11 +12,16 @@ namespace SupportToolkit.Modules.UsageReport.Fixtures;
 public sealed class FixtureUsageHistorySource(Func<TimeSpan, CancellationToken, Task>? delay = null)
     : IUsageHistorySource
 {
+    public string Note => "Synthetic history; no external system is contacted.";
+
     public async Task<UsageHistoryReading> ReadAsync(
         IReadOnlyCollection<string> tenantIds,
         UsageHistoryPeriod period,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? progress = null)
     {
+        progress?.Invoke("Waiting for the synthetic history");
+
         try
         {
             await (delay ?? Task.Delay)(TimeSpan.FromSeconds(4), cancellationToken);

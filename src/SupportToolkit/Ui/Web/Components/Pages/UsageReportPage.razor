@@ -23,14 +23,14 @@
 
 <p class="muted">
     @B storage per customer next to what @C bills for the backup items.
-    Nothing is saved: the report is kept until you generate a new one or exit.
+    Nothing is saved: the report, and any history looked up in it, is kept until you generate a new one or exit.
 </p>
 
 <div class="banner @(production ? "prod" : "ok")">
     <strong>@(production ? "PRODUCTION: real customer names and billing amounts" : "FIXTURE: synthetic data only")</strong>
     <span>
         @(production
-            ? $"This reads live {C} and {B} data, read-only. Check who can see your screen."
+            ? $"The report reads live {C} and {B} data and changes nothing. Check who can see your screen."
             : "No external system is contacted.")
     </span>
 </div>
@@ -68,6 +68,11 @@
             <p class="muted">@C may ask you to sign in, in a browser window.</p>
         }
     </section>
+}
+
+@foreach (var remains in web.History.Notices)
+{
+    <div class="banner bad"><strong>Please check @B:</strong><span>@remains</span></div>
 }
 
 @switch (web.State)
@@ -249,6 +254,7 @@
                         <td></td>
                         <td colspan="@(detailed ? 10 : 8)">
                             <UsageRowDetails Row="row" Detailed="detailed" Systems="Names" />
+                            <div class="row-details"><UsageHistoryPanel Row="row" Web="web" Systems="Names" /></div>
                         </td>
                     </tr>
                 }
@@ -265,7 +271,7 @@
             has not reported any usage for them. Raise them with whoever set them up.
         </p>
         <table>
-            <thead><tr><th>Customer</th>@if (detailed) { <th>No.</th> }<th class="num">Billed GB</th><th class="num">Amount</th><th>@B tenant</th></tr></thead>
+            <thead><tr><th>Customer</th>@if (detailed) { <th>No.</th> }<th class="num">Billed GB</th><th class="num">Amount</th><th>@B tenant</th><th></th></tr></thead>
             <tbody>
             @foreach (var row in awaiting)
             {
@@ -275,7 +281,13 @@
                     <td class="num">@Gb(row.BilledQuantity)</td>
                     <td class="num">@Money(row.BilledAmount)</td>
                     <td>@string.Join(", ", row.TenantNames)</td>
+                    <td><button type="button" class="secondary" aria-expanded="@_expanded.Contains(HistoryKey(row))" @onclick="() => Fold(HistoryKey(row))">History</button></td>
                 </tr>
+
+                @if (_expanded.Contains(HistoryKey(row)))
+                {
+                    <tr class="ticket-text"><td colspan="@(detailed ? 6 : 5)"><UsageHistoryPanel Row="row" Web="web" Systems="Names" /></td></tr>
+                }
             }
             </tbody>
         </table>
@@ -286,7 +298,7 @@
         <h2>Storage without a backup subscription</h2>
         <p class="muted">@B customer tenants with storage that no customer with a backup subscription was matched to.</p>
         <table>
-            <thead><tr><th>@B tenant</th><th class="num">@B@HeadUnit</th>@if (detailed) { <th class="num">Decimal GB</th> }<th class="num">Backup</th><th class="num">M365</th><th>Note</th></tr></thead>
+            <thead><tr><th>@B tenant</th><th class="num">@B@HeadUnit</th>@if (detailed) { <th class="num">Decimal GB</th> }<th class="num">Backup</th><th class="num">M365</th><th>Note</th><th></th></tr></thead>
             <tbody>
             @foreach (var row in unbilled)
             {
@@ -302,7 +314,13 @@
                             <div class="row-note">@note</div>
                         }
                     </td>
+                    <td><button type="button" class="secondary" aria-expanded="@_expanded.Contains(HistoryKey(row))" @onclick="() => Fold(HistoryKey(row))">History</button></td>
                 </tr>
+
+                @if (_expanded.Contains(HistoryKey(row)))
+                {
+                    <tr class="ticket-text"><td colspan="@(detailed ? 7 : 6)"><UsageHistoryPanel Row="row" Web="web" Systems="Names" /></td></tr>
+                }
             }
             </tbody>
         </table>
@@ -315,7 +333,7 @@
             <h2>Not active (left out of the report)</h2>
             <p class="muted">Every backup line of these customers is on a subscription that is not active, or omitted.</p>
             <table>
-                <thead><tr><th>Customer</th><th>No.</th><th class="num">@B@HeadUnit</th><th>@B tenant</th></tr></thead>
+                <thead><tr><th>Customer</th><th>No.</th><th class="num">@B@HeadUnit</th><th>@B tenant</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var row in notActive)
                 {
@@ -324,7 +342,13 @@
                         <td>@row.CustomerNumber</td>
                         <td class="num"><Storage Gb="row.Total.Gb" Terabytes="Tb" /></td>
                         <td>@(row.TenantNames.Count == 0 ? "none matched" : string.Join(", ", row.TenantNames))</td>
+                        <td><button type="button" class="secondary" aria-expanded="@_expanded.Contains(HistoryKey(row))" @onclick="() => Fold(HistoryKey(row))">History</button></td>
                     </tr>
+
+                @if (_expanded.Contains(HistoryKey(row)))
+                {
+                    <tr class="ticket-text"><td colspan="5"><UsageHistoryPanel Row="row" Web="web" Systems="Names" /></td></tr>
+                }
                 }
                 </tbody>
             </table>
@@ -344,14 +368,20 @@
             <h2>Special cases</h2>
             <p class="muted">Tenants that fit none of the lists above but are worth knowing about.</p>
             <table>
-                <thead><tr><th>@B tenant</th><th>Why it is here</th></tr></thead>
+                <thead><tr><th>@B tenant</th><th>Why it is here</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var row in specialCases)
                 {
                     <tr>
                         <td>@row.Name</td>
                         <td>@string.Join("; ", row.Remarks)</td>
+                        <td><button type="button" class="secondary" aria-expanded="@_expanded.Contains(HistoryKey(row))" @onclick="() => Fold(HistoryKey(row))">History</button></td>
                     </tr>
+
+                @if (_expanded.Contains(HistoryKey(row)))
+                {
+                    <tr class="ticket-text"><td colspan="3"><UsageHistoryPanel Row="row" Web="web" Systems="Names" /></td></tr>
+                }
                 }
                 </tbody>
             </table>
@@ -397,6 +427,7 @@
         {
             web.Changed += OnChanged;
             web.Progress.Changed += OnChanged;
+            web.History.Changed += OnChanged;
             _availability = await web.Report.GetAvailabilityAsync();
         }
     }
@@ -421,6 +452,10 @@
 
     private static string Key(UsageReportRow row) =>
         row.CustomerNumber ?? string.Join(";", row.TenantIds);
+
+    /// <summary>For the lists without details of their own.</summary>
+    private static string HistoryKey(UsageReportRow row) =>
+        $"history:{row.Kind}:{Key(row)}:{string.Join(";", row.TenantIds)}";
 
     private static string Gb(decimal? value) =>
         value is null ? "unknown" : value.Value.ToString("#,##0.00", Invariant);
@@ -448,6 +483,7 @@
         {
             web.Changed -= OnChanged;
             web.Progress.Changed -= OnChanged;
+            web.History.Changed -= OnChanged;
         }
     }
 }

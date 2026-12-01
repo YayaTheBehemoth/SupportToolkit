@@ -48,7 +48,11 @@ public sealed class AcronisTemporaryUsageReport
     /// <summary>Acronis's words when it has no history for the dates.</summary>
     private const string NoHistory = "Usage history is not available";
 
-    private static readonly TimeSpan Poll = TimeSpan.FromSeconds(5);
+    /// <summary>Status checks in a row that may fail before giving up.</summary>
+    private const int ToleratedCheckFailures = 5;
+
+    private const int DeleteAttempts = 3;
+
     private static readonly TimeSpan DeleteTimeout = TimeSpan.FromSeconds(90);
 
     private readonly AcronisUsageReportClient _client;
@@ -77,7 +81,8 @@ public sealed class AcronisTemporaryUsageReport
         DateOnly end,
         TimeSpan wait,
         Action<JsonElement> read,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(read);
 
@@ -110,18 +115,39 @@ public sealed class AcronisTemporaryUsageReport
             id = await _client.CreateAsync(tenantId, level, start, end, today, CancellationToken.None);
             createTook = _time.GetElapsedTime(started);
 
+            progress?.Invoke("Waiting for Acronis to generate the report");
+
             var waiting = _time.GetTimestamp();
+            var failures = 0;
 
             while (true)
             {
-                var stored = await _client.GetStoredAsync(id, cancellationToken);
+                IReadOnlyList<AcronisStoredReport> stored = [];
+
+                try
+                {
+                    stored = await _client.GetStoredAsync(id, cancellationToken);
+                    failures = 0;
+                }
+                catch (Exception exception)
+                    when (IsTransient(exception, cancellationToken) && ++failures < ToleratedCheckFailures)
+                {
+                    // A busy service: the report is still being made.
+                }
 
                 seen.UnionWith(stored);
+
+                if (stored.Count > 0 && stored.All(item => IsFailure(item.Status)))
+                {
+                    problem = "Acronis could not generate the report";
+                    break;
+                }
 
                 if (stored.FirstOrDefault(item => item.Status == "saved") is { } ready)
                 {
                     storedId = ready.Id;
                     readyAfter = _time.GetElapsedTime(waiting);
+                    progress?.Invoke("Reading the report");
 
                     using var document = await _client.DownloadAsync(id, ready.Id, cancellationToken);
                     read(document.RootElement);
@@ -129,13 +155,15 @@ public sealed class AcronisTemporaryUsageReport
                     break;
                 }
 
-                if (_time.GetElapsedTime(waiting) >= wait)
+                var waited = _time.GetElapsedTime(waiting);
+
+                if (waited >= wait)
                 {
                     problem = "the report was not ready in time";
                     break;
                 }
 
-                await _delay(Poll, cancellationToken);
+                await _delay(Pause(waited), cancellationToken);
             }
         }
         catch (Exception exception) when (IsExpected(exception))
@@ -160,11 +188,13 @@ public sealed class AcronisTemporaryUsageReport
         {
             if (id is not null)
             {
+                progress?.Invoke("Deleting the temporary report");
+
                 using var timeout = new CancellationTokenSource(DeleteTimeout);
 
                 try
                 {
-                    await _client.DeleteAsync(id, timeout.Token);
+                    await DeleteAsync(id, timeout.Token);
                     deleted = true;
 
                     reportAfter = await _client.CheckGoneAsync(id, null, timeout.Token);
@@ -199,6 +229,60 @@ public sealed class AcronisTemporaryUsageReport
             reportAfter,
             storedAfter);
     }
+
+    /// <summary>
+    /// Tries again when the service is busy. A failed attempt may still
+    /// have deleted the report, so "gone" counts.
+    /// </summary>
+    private async Task DeleteAsync(string id, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _client.DeleteAsync(id, cancellationToken);
+                return;
+            }
+            catch (Exception exception)
+                when (attempt < DeleteAttempts && IsTransient(exception, cancellationToken))
+            {
+                await _delay(TimeSpan.FromSeconds(3), cancellationToken);
+
+                if (await _client.CheckGoneAsync(id, null, cancellationToken) == AcronisUsageReportClient.Gone)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>Often at first, then less: a busy service is not helped by asking.</summary>
+    private static TimeSpan Pause(TimeSpan waited) =>
+        TimeSpan.FromSeconds(waited.TotalMinutes switch
+        {
+            < 2 => 5,
+            < 10 => 15,
+            _ => 30
+        });
+
+    /// <summary>
+    /// Acronis documents only "saved". Anything that says it failed ends
+    /// the wait; any other status is waited on.
+    /// </summary>
+    private static bool IsFailure(string? status) =>
+        status is not null
+        && (status.Contains("fail", StringComparison.OrdinalIgnoreCase)
+            || status.Contains("error", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Too busy, a server fault, or no answer in time.</summary>
+    private static bool IsTransient(Exception exception, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested
+        && exception switch
+        {
+            AcronisUsageReportException { Status: { } status } => (int)status is 408 or 429 or >= 500,
+            HttpRequestException or OperationCanceledException => true,
+            _ => false
+        };
 
     private static bool IsExpected(Exception exception) =>
         exception is AcronisUsageReportException

@@ -9,8 +9,12 @@ namespace SupportToolkit.Modules.UsageReport.Services;
 /// </summary>
 public interface IUsageHistorySource
 {
+    /// <summary>What an operator should know before a lookup, or null.</summary>
+    string? Note => null;
+
     Task<UsageHistoryReading> ReadAsync(
         IReadOnlyCollection<string> tenantIds,
         UsageHistoryPeriod period,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Action<string>? progress = null);
 }
