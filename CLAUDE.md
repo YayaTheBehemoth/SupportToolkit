@@ -34,6 +34,15 @@ SupportToolkitNotes has a separate sanitized documentation workflow; permission 
 
 - Challenge plans, handoffs and requests when the source or evidence points to something better. Propose the alternative with reasons and let the user decide. Agreed refinements replace the original plan; record them. Never deviate silently.
 
+## Understanding gate
+
+The user must be able to defend everything that ships.
+
+- Explain the *why* while implementing, not only the what.
+- Before any commit, push, tag, release or deployment (code, packaging, Intune configuration), run a teach-back: the user explains the change in his own words, then answers 3–5 scenario questions on edge cases, failure modes, design choices and rollback.
+- Grade each answer correct / fuzzy / wrong and drill the gaps until they are solid.
+- If he can't explain it, it doesn't ship. No exception for small changes, and never skip this to save time.
+
 ## Keeping this file current
 
 - When a session changes a stable rule (layering, Git ownership, safety, workflow, platform support), propose an edit to this file at the end of the session.
