@@ -31,6 +31,9 @@ public sealed record AcronisStoredReport(string Id, string? Status, string? Form
 /// <summary>Creates, reads and deletes temporary usage reports.</summary>
 public sealed partial class AcronisUsageReportClient
 {
+    /// <summary>The answer of CheckGoneAsync that means it is deleted.</summary>
+    public const string Gone = "gone";
+
     private readonly HttpClient _http;
     private readonly AcronisOptions _options;
     private readonly TimeProvider _time;
@@ -172,7 +175,7 @@ public sealed partial class AcronisUsageReportClient
         catch (AcronisUsageReportException exception)
         {
             return exception.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone
-                ? "gone"
+                ? Gone
                 : $"unknown ({exception.Message})";
         }
         catch (Exception exception) when (exception is HttpRequestException

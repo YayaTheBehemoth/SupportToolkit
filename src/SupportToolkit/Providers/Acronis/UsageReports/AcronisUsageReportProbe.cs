@@ -32,26 +32,20 @@ public sealed record AcronisUsageReportProbeResult(
 }
 
 /// <summary>
-/// Runs one temporary usage report through its whole life. Whatever
-/// happens after the create, cancellation included, deletion is attempted.
+/// Runs one temporary usage report and says what it showed, without figures.
 /// </summary>
 public sealed partial class AcronisUsageReportProbe
 {
-    private static readonly TimeSpan Poll = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan DeleteTimeout = TimeSpan.FromSeconds(90);
-
-    private readonly AcronisUsageReportClient _client;
+    private readonly AcronisTemporaryUsageReport _report;
     private readonly TimeProvider _time;
-    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
     public AcronisUsageReportProbe(
         AcronisUsageReportClient client,
         TimeProvider? time = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
-        _client = client ?? throw new ArgumentNullException(nameof(client));
+        _report = new AcronisTemporaryUsageReport(client, time, delay);
         _time = time ?? TimeProvider.System;
-        _delay = delay ?? Task.Delay;
     }
 
     public async Task<AcronisUsageReportProbeResult> RunAsync(
@@ -64,128 +58,42 @@ public sealed partial class AcronisUsageReportProbe
         int ago = 0)
     {
         var today = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
-        var statuses = new SortedSet<string>(StringComparer.Ordinal);
         IReadOnlyList<string> shape = [];
         IReadOnlyList<string> findings = [];
-        TimeSpan? createTook = null;
-        TimeSpan? readyAfter = null;
-        string? id = null;
-        string? storedId = null;
-        string? reportAfter = null;
-        string? storedAfter = null;
-        string? problem = null;
-        string? deleteProblem = null;
-        var createUnknown = false;
-        var downloaded = false;
-        var deleted = false;
-        var signedIn = false;
 
-        try
-        {
-            await _client.SignInAsync(cancellationToken);
-            signedIn = true;
-
-            var started = _time.GetTimestamp();
-
-            id = await _client.CreateAsync(
-                tenantId,
-                level,
-                today.AddDays(-days - ago),
-                today.AddDays(-1 - ago),
-                today,
-                cancellationToken);
-
-            createTook = _time.GetElapsedTime(started);
-
-            var waiting = _time.GetTimestamp();
-
-            while (true)
+        var outcome = await _report.RunAsync(
+            tenantId,
+            level,
+            today.AddDays(-days - ago),
+            today.AddDays(-1 - ago),
+            wait,
+            root =>
             {
-                var stored = await _client.GetStoredAsync(id, cancellationToken);
-
-                foreach (var item in stored)
-                {
-                    statuses.Add($"{Safe(item.Format)}: {Safe(item.Status)}");
-                }
-
-                if (stored.FirstOrDefault(item => item.Status == "saved") is { } ready)
-                {
-                    storedId = ready.Id;
-                    readyAfter = _time.GetElapsedTime(waiting);
-
-                    using var document = await _client.DownloadAsync(id, ready.Id, cancellationToken);
-                    shape = Describe(document.RootElement);
-                    findings = AcronisUsageReportFindings.Describe(
-                        document.RootElement,
-                        tenantId,
-                        current ?? []);
-                    downloaded = true;
-                    break;
-                }
-
-                if (_time.GetElapsedTime(waiting) >= wait)
-                {
-                    problem = "the report was not ready in time";
-                    break;
-                }
-
-                await _delay(Poll, cancellationToken);
-            }
-        }
-        catch (Exception exception) when (IsExpected(exception))
-        {
-            problem = Explain(exception, cancellationToken);
-
-            // A refusal (4xx) means not created. Anything else, once the
-            // request may have gone out, is unknown: never "not created".
-            createUnknown =
-                signedIn
-                && id is null
-                && exception is not AcronisUsageReportBlockedException
-                && !(exception is AcronisUsageReportException { Status: { } status }
-                     && (int)status is >= 400 and < 500 and not 408);
-        }
-        finally
-        {
-            if (id is not null)
-            {
-                using var timeout = new CancellationTokenSource(DeleteTimeout);
-
-                try
-                {
-                    await _client.DeleteAsync(id, timeout.Token);
-                    deleted = true;
-
-                    reportAfter = await _client.CheckGoneAsync(id, null, timeout.Token);
-
-                    if (storedId is not null)
-                    {
-                        storedAfter = await _client.CheckGoneAsync(id, storedId, timeout.Token);
-                    }
-                }
-                catch (Exception exception) when (IsExpected(exception))
-                {
-                    deleteProblem = Explain(exception, timeout.Token);
-                }
-            }
-        }
+                shape = Describe(root);
+                findings = AcronisUsageReportFindings.Describe(root, tenantId, current ?? []);
+            },
+            cancellationToken);
 
         return new AcronisUsageReportProbeResult(
-            id is not null,
-            downloaded,
-            deleted,
-            createUnknown,
-            deleted ? null : id,
-            createTook,
-            readyAfter,
-            statuses.ToArray(),
+            outcome.Created,
+            outcome.Downloaded,
+            outcome.Deleted,
+            outcome.CreateOutcomeUnknown,
+            outcome.Deleted ? null : outcome.ReportId,
+            outcome.CreateTook,
+            outcome.ReadyAfter,
+            outcome.Seen
+                .Select(item => $"{Safe(item.Format)}: {Safe(item.Status)}")
+                .Distinct()
+                .Order(StringComparer.Ordinal)
+                .ToArray(),
             shape,
-            problem,
-            deleteProblem)
+            outcome.Problem,
+            outcome.DeleteProblem)
         {
             Findings = findings,
-            ReportAfterDelete = reportAfter,
-            StoredAfterDelete = storedAfter
+            ReportAfterDelete = outcome.ReportAfterDelete,
+            StoredAfterDelete = outcome.StoredAfterDelete
         };
     }
 
@@ -244,22 +152,6 @@ public sealed partial class AcronisUsageReportProbe
             }
         }
     }
-
-    private static bool IsExpected(Exception exception) =>
-        exception is AcronisUsageReportException
-            or HttpRequestException
-            or InvalidOperationException
-            or OperationCanceledException;
-
-    private static string Explain(Exception exception, CancellationToken token) =>
-        exception switch
-        {
-            AcronisUsageReportException => exception.Message,
-            OperationCanceledException =>
-                token.IsCancellationRequested ? "stopped or out of time" : "a request timed out",
-            AcronisUsageReportBlockedException => "the request was refused before it was sent",
-            _ => "the request could not be completed"
-        };
 
     private static string Safe(string? text) =>
         text is null ? "missing" : FieldName().IsMatch(text) ? text : "<other>";
