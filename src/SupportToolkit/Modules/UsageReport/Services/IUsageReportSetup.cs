@@ -34,4 +34,11 @@ public interface IUsageReportSetup
 public sealed record UsageReportRun(
     SupportToolkitMode Mode,
     IReadOnlyList<string> BackupItems,
-    IUsageReportSources Sources);
+    IUsageReportSources Sources)
+{
+    /// <summary>
+    /// The same backup system's past usage, for lookups after the run; null
+    /// when it keeps none that can be read. Opening it contacts nothing.
+    /// </summary>
+    public IUsageHistorySource? History { get; init; }
+}

@@ -25,11 +25,15 @@ public sealed class UsageReportWebSession
     {
         Report = report ?? throw new ArgumentNullException(nameof(report));
         Progress = progress ?? throw new ArgumentNullException(nameof(progress));
+        History = new UsageHistoryWebSession(Report);
     }
 
     public UsageReportSession Report { get; }
 
     public ProgressFeed Progress { get; }
+
+    /// <summary>History lookups in the current report.</summary>
+    public UsageHistoryWebSession History { get; }
 
     public event Action? Changed;
 
@@ -56,6 +60,9 @@ public sealed class UsageReportWebSession
             Error = null;
             _cancellation = new CancellationTokenSource();
         }
+
+        // Its row goes away with the report it belongs to.
+        History.Cancel();
 
         Progress.Clear();
         Changed?.Invoke();

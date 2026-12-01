@@ -95,16 +95,19 @@ public sealed class AcronisTemporaryUsageReport
         var noHistory = false;
         var downloaded = false;
         var deleted = false;
-        var signedIn = false;
+        var creating = false;
 
         try
         {
             await _client.SignInAsync(cancellationToken);
-            signedIn = true;
 
             var started = _time.GetTimestamp();
 
-            id = await _client.CreateAsync(tenantId, level, start, end, today, cancellationToken);
+            // Not cancellable once sent: without the answer the report's ID
+            // is unknown, and it could not be deleted.
+            cancellationToken.ThrowIfCancellationRequested();
+            creating = true;
+            id = await _client.CreateAsync(tenantId, level, start, end, today, CancellationToken.None);
             createTook = _time.GetElapsedTime(started);
 
             var waiting = _time.GetTimestamp();
@@ -147,7 +150,7 @@ public sealed class AcronisTemporaryUsageReport
             // A refusal (4xx) means not created. Anything else, once the
             // request may have gone out, is unknown: never "not created".
             createUnknown =
-                signedIn
+                creating
                 && id is null
                 && exception is not AcronisUsageReportBlockedException
                 && !(exception is AcronisUsageReportException { Status: { } status }

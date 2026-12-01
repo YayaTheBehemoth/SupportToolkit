@@ -246,6 +246,31 @@ public class AcronisUsageHistorySourceTests
     }
 
     [Fact]
+    public async Task CancellingWhileTheReportIsBeingCreated_StillDeletesIt()
+    {
+        using var stop = new CancellationTokenSource();
+        var fake = new Fake { WhileCreating = stop.Cancel };
+
+        var reading = await LookUpAsync(fake, cancellationToken: stop.Token);
+
+        Assert.Equal(UsageHistoryStatus.Failed, reading.Status);
+        Assert.Equal((1, 1), (fake.Created, fake.Deleted));
+        Assert.Empty(reading.Notices);
+    }
+
+    [Fact]
+    public async Task CancelledBeforehand_CreatesNothing_AndLeavesNoDoubt()
+    {
+        var fake = new Fake();
+
+        var reading = await LookUpAsync(fake, cancellationToken: new CancellationToken(true));
+
+        Assert.Equal(UsageHistoryStatus.Failed, reading.Status);
+        Assert.Equal(0, fake.Created);
+        Assert.Empty(reading.Notices);
+    }
+
+    [Fact]
     public async Task AnUnreadableReport_IsStillDeleted()
     {
         var fake = new Fake { Content = "{}" };
@@ -333,6 +358,7 @@ public class AcronisUsageHistorySourceTests
         public string LastBody { get; private set; } = "";
         public string Status { get; init; } = "saved";
         public string? Content { get; init; }
+        public Action? WhileCreating { get; init; }
         public int FailCreateNumber { get; init; }
         public string CreateBody { get; init; } = "";
         public HttpStatusCode CreateStatus { get; init; } = HttpStatusCode.OK;
@@ -356,6 +382,8 @@ public class AcronisUsageHistorySourceTests
             if (request.Method == HttpMethod.Post)
             {
                 LastBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                WhileCreating?.Invoke();
+                cancellationToken.ThrowIfCancellationRequested();
 
                 if (CreateStatus != HttpStatusCode.OK || Created + 1 == FailCreateNumber)
                 {

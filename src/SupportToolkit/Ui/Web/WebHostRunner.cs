@@ -193,9 +193,53 @@ public static class WebHostRunner
             TryOpenBrowser(host.LaunchUrl);
         }
 
-        await host.WaitForShutdownAsync(cancellationToken);
+        try
+        {
+            await host.WaitForShutdownAsync(cancellationToken);
+        }
+        finally
+        {
+            if (state.UsageReport is { } usageReport)
+            {
+                await CloseHistoryAsync(usageReport.History, Console.Out, HistoryPatience);
+            }
+        }
 
         return 0;
+    }
+
+    /// <summary>Longer than a lookup may take to delete what it made.</summary>
+    private static readonly TimeSpan HistoryPatience = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// Lets a running usage history lookup clean up in the backup system
+    /// before the program ends.
+    /// </summary>
+    public static async Task CloseHistoryAsync(
+        UsageHistoryWebSession history,
+        TextWriter output,
+        TimeSpan patience)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(output);
+
+        if (history.Row is not null)
+        {
+            output.WriteLine(
+                "Stopping the usage history lookup and removing its temporary report. " +
+                "Please leave this window open...");
+        }
+
+        if (!await history.CloseAsync(patience))
+        {
+            output.WriteLine(
+                "The lookup did not finish in time; a temporary usage report may still exist in the backup system.");
+        }
+
+        foreach (var notice in history.Notices)
+        {
+            output.WriteLine(notice);
+        }
     }
 
     private static string ReadEmbedded(

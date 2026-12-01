@@ -54,6 +54,12 @@ public sealed record UsageReportSystems(
     /// they are not known.
     /// </summary>
     public Func<CancellationToken, Task<UsageSystemNames>>? Names { get; init; }
+
+    /// <summary>
+    /// The backup system's history, or null when it has none; resolved
+    /// locally. Null when no system here keeps history.
+    /// </summary>
+    public Func<CancellationToken, Task<IUsageHistorySource?>>? OpenHistory { get; init; }
 }
 
 /// <summary>
