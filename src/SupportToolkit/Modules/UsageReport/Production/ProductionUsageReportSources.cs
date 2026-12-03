@@ -73,7 +73,8 @@ public static class ProductionUsageReportSources
             async token => await BusinessCentralUsageSource.CreateAsync(resolver, token),
             async token => await AcronisUsageSource.CreateAsync(resolver, token))
         {
-            Names = _ => Task.FromResult(FirstSystemNames)
+            Names = _ => Task.FromResult(FirstSystemNames),
+            OpenHistory = async token => await AcronisUsageHistorySource.CreateAsync(resolver, token)
         };
     }
 }

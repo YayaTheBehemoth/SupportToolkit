@@ -125,6 +125,26 @@ public static class DevCommandTable
                 }),
 
             /*
+             * --production explicitly authorizes creating, reading and
+             * deleting ONE temporary usage report in Acronis, with the
+             * profile's Acronis connection. Interactive only.
+             */
+            new(
+                "acronis-usage-history",
+                async args =>
+                {
+                    if (AcronisUsageHistoryDevCommand.Parse(
+                            args.Skip(2).ToArray()) is not { } historyOptions)
+                    {
+                        Console.Error.WriteLine(AcronisUsageHistoryDevCommand.Usage);
+                        return 1;
+                    }
+
+                    return await new AcronisUsageHistoryDevCommand(configurationResolver)
+                        .RunAsync(Console.Out, historyOptions);
+                }),
+
+            /*
              * --production explicitly authorizes a read-only Business Central
              * read with an interactive sign-in. Output is aggregate counts only.
              */

@@ -290,6 +290,10 @@ public class UsageReportPageTests : IClassFixture<UsageReportHostFixture>
         Assert.Contains("Set up, no usage reported yet", html);
         Assert.Contains("Bakkegaard Example Tandlaeger", html);
         Assert.Contains("Storage without a backup subscription", html);
+        // History is offered, and nothing was looked up.
+        Assert.Contains(">History</button>", html);
+        Assert.DoesNotContain("Every day", html);
+
         // Simple view: the notes and special cases are in the Detailed view.
         Assert.DoesNotContain("not meant for billing", html);
         Assert.Contains("special case(s)", html);

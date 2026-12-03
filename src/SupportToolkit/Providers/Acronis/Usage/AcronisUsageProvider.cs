@@ -21,7 +21,14 @@ public sealed record AcronisTenantUsage(
     string? Unit,
     string? RangeStart,
     string? InfraId = null,
-    string? ApplicationId = null);
+    string? ApplicationId = null)
+{
+    /// <summary>
+    /// The item's own name, which usage reports use ("pw_base_storage_total"
+    /// where MetricName is "storage_total"). Null when not reported.
+    /// </summary>
+    public string? ItemName { get; init; }
+}
 
 /// <summary>
 /// Usage per requested tenant. A requested tenant with no entry in
@@ -134,7 +141,10 @@ public sealed class AcronisUsageProvider
                             usage.MeasurementUnit,
                             usage.RangeStart,
                             usage.InfraId,
-                            usage.ApplicationId)));
+                            usage.ApplicationId)
+                        {
+                            ItemName = FirstNonBlank(usage.Name, null)
+                        }));
             }
         }
 

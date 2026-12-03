@@ -315,6 +315,8 @@ static void PrintUsage(
     Console.WriteLine(
         "  dev acronis-usage --production [--metric <name>]... [--tenant <text>] [--names [--out <path>]]");
     Console.WriteLine(
+        "  dev acronis-usage-history --production --tenant <whole name or id> [--days <n>] [--wait <minutes>] [--level <level>]");
+    Console.WriteLine(
         "  dev bc-subscriptions --production");
     Console.WriteLine(
         "  dev zendesk-bulk-delete --production [--organization <name>] [--sender <name>] " +

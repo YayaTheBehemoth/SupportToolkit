@@ -17,6 +17,7 @@ public class DevCommandTableTests
         "acronis-tenants",
         "zendesk-bulk-delete",
         "acronis-usage",
+        "acronis-usage-history",
         "bc-subscriptions",
         "customer-matching",
         "monitoring-scope",
