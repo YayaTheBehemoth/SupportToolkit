@@ -1,0 +1,80 @@
+@* Storage per day as three lines from zero. Unknown days are gaps with a
+   grey band. Pointing at a day shows its figures; the table beneath the
+   chart holds the same numbers. Labels are HTML around the drawing. *@
+
+<div class="history-chart">
+    <div class="legend">
+        <span><i class="key total"></i>Total</span>
+        <span><i class="key backup"></i>Backup</span>
+        <span><i class="key m365"></i>Microsoft 365</span>
+        @if (Days.Any(day => !day.Total.IsKnown))
+        {
+            <span><i class="key gap"></i>Unknown</span>
+        }
+    </div>
+    <div class="axis-label">@StorageDisplay.AsShown(_model.Max / UsageMeasurement.BytesPerGb, Terabytes)</div>
+    <svg viewBox="0 0 @UsageHistoryChartModel.Width @UsageHistoryChartModel.Height" preserveAspectRatio="none"
+         role="img" aria-label="Storage per day from @Date(Days[0].Day) to @Date(Days[^1].Day)">
+        @foreach (var share in new[] { 0, 0.5, 1 })
+        {
+            <line class="grid-line" x1="0" x2="@UsageHistoryChartModel.Width" y1="@N(share * UsageHistoryChartModel.Height)" y2="@N(share * UsageHistoryChartModel.Height)" />
+        }
+        @for (var i = 0; i < Days.Count; i++)
+        {
+            if (!Days[i].Total.IsKnown)
+            {
+                <rect class="unknown-day" x="@N(i * _model.ColumnWidth)" y="0" width="@N(_model.ColumnWidth)" height="@UsageHistoryChartModel.Height" />
+            }
+        }
+        @foreach (var (name, figure) in Lines)
+        {
+            @foreach (var run in _model.Runs(figure))
+            {
+                @if (run.Count == 1)
+                {
+                    <line class="line dot @name" x1="@N(run[0].X)" x2="@N(run[0].X)" y1="@N(run[0].Y)" y2="@N(run[0].Y)" />
+                }
+                else
+                {
+                    <polyline class="line @name" points="@UsageHistoryChartModel.Points(run)" />
+                }
+            }
+        }
+        @for (var i = 0; i < Days.Count; i++)
+        {
+            var day = Days[i];
+            <rect class="hit" x="@N(i * _model.ColumnWidth)" y="0" width="@N(_model.ColumnWidth)" height="@UsageHistoryChartModel.Height">
+                <title>@Describe(day)</title>
+            </rect>
+        }
+    </svg>
+    <div class="axis-label ends"><span>@Date(Days[0].Day)</span><span>@Date(Days[^1].Day)</span></div>
+</div>
+
+@code {
+    private static readonly (string Name, Func<UsageHistoryDay, UsageMeasurement> Figure)[] Lines =
+    [
+        ("total", day => day.Total),
+        ("backup", day => day.Backup),
+        ("m365", day => day.Microsoft365)
+    ];
+
+    private UsageHistoryChartModel _model = default!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<UsageHistoryDay> Days { get; set; } = default!;
+
+    [Parameter] public bool Terabytes { get; set; }
+
+    protected override void OnParametersSet() => _model = new UsageHistoryChartModel(Days);
+
+    private string Describe(UsageHistoryDay day) =>
+        $"{Date(day.Day)}\nTotal: {Shown(day.Total)}\nBackup: {Shown(day.Backup)}\nMicrosoft 365: {Shown(day.Microsoft365)}";
+
+    private string Shown(UsageMeasurement figure) =>
+        figure.Gb is { } gb ? StorageDisplay.AsShown(gb, Terabytes) : $"unknown ({figure.Problem})";
+
+    private static string N(double value) => UsageHistoryChartModel.Number(value);
+
+    private static string Date(DateOnly day) =>
+        day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+}

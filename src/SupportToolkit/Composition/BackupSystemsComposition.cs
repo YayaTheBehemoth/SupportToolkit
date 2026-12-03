@@ -35,6 +35,9 @@ public static class BackupSystemsComposition
     /// The usage report's local check of the system's configuration;
     /// with OpenUsage, null when the usage report cannot read the system.
     /// </param>
+    /// <param name="OpenHistory">
+    /// The system's past usage; null when it keeps none that can be read.
+    /// </param>
     private sealed record BackupSystem(
         string Key,
         string Name,
@@ -43,7 +46,8 @@ public static class BackupSystemsComposition
         Func<SupportToolkitConfigurationResolver, CancellationToken, Task>? CheckUsage = null,
         Func<SupportToolkitConfigurationResolver, CancellationToken, Task<IUsageBackupSource>>? OpenUsage = null,
         string? UsageGbNote = null,
-        bool UsageShowsTerabytes = false);
+        bool UsageShowsTerabytes = false,
+        Func<SupportToolkitConfigurationResolver, CancellationToken, Task<IUsageHistorySource>>? OpenHistory = null);
 
     private static readonly BackupSystem[] Systems =
     [
@@ -54,7 +58,8 @@ public static class BackupSystemsComposition
             CheckUsage: async (resolver, token) => await resolver.GetAcronisConnectionAsync(token),
             OpenUsage: AcronisUsageSource.CreateAsync,
             UsageGbNote: ProductionUsageReportSources.FirstSystemNames.GbNote,
-            UsageShowsTerabytes: true),
+            UsageShowsTerabytes: true,
+            OpenHistory: AcronisUsageHistorySource.CreateAsync),
         new(
             DuplicatiConnections.ProviderKey,
             "Duplicati",
@@ -72,7 +77,8 @@ public static class BackupSystemsComposition
     /// </summary>
     public static (Func<CancellationToken, Task> Check,
         Func<CancellationToken, Task<IUsageBackupSource>> Open,
-        Func<CancellationToken, Task<(string Name, string? GbNote, bool ShowsTerabytes)>> Name)
+        Func<CancellationToken, Task<(string Name, string? GbNote, bool ShowsTerabytes)>> Name,
+        Func<CancellationToken, Task<IUsageHistorySource?>> OpenHistory)
         ForUsageReport(SupportToolkitConfigurationResolver resolver)
     {
         ArgumentNullException.ThrowIfNull(resolver);
@@ -114,6 +120,11 @@ public static class BackupSystemsComposition
             {
                 var system = await SelectAsync(token);
                 return (system.Name, system.UsageGbNote, system.UsageShowsTerabytes);
+            },
+            async token =>
+            {
+                var system = await SelectAsync(token);
+                return system.OpenHistory is null ? null : await system.OpenHistory(resolver, token);
             });
     }
 

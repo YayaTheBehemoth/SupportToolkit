@@ -53,13 +53,17 @@
                 {
                     <text>A usage report is still being generated and will be stopped.</text>
                 }
+                @if (State.UsageReport is { History.Row: not null })
+                {
+                    <text>A usage history lookup is running. It will be stopped and cleaned up first, which can take a minute or more.</text>
+                }
                 @if (State.BulkDelete is { IsDeleting: true })
                 {
                     <text>A ticket deletion is still running. Exiting stops it after the request in progress, and those tickets will then be unknown. Waiting is safer.</text>
                 }
             </span>
             <span class="actions">
-                <button type="button" class="danger" @onclick="ExitAsync">Yes, switch it off</button>
+                <button type="button" class="danger" disabled="@_cleaningUp" @onclick="ExitAsync">@(_cleaningUp ? "Cleaning up..." : "Yes, switch it off")</button>
                 <button type="button" class="secondary" @onclick="() => _confirmingExit = false">Keep working</button>
             </span>
         </div>
@@ -86,6 +90,7 @@
 
     private bool _confirmingExit;
     private bool _closing;
+    private bool _cleaningUp;
 
     private void AskExit() => _confirmingExit = true;
 
@@ -98,6 +103,15 @@
         if (State.BulkDelete is { } bulkDelete)
         {
             await bulkDelete.CancelAndWaitAsync(TimeSpan.FromSeconds(20));
+        }
+
+        // A running history lookup removes what it made first. The host
+        // waits again, and says in its window what may remain.
+        if (State.UsageReport is { } usage)
+        {
+            _cleaningUp = true;
+            StateHasChanged();
+            await usage.History.CloseAsync(TimeSpan.FromMinutes(3));
         }
 
         _closing = true;

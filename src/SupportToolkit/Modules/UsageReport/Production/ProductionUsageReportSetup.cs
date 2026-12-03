@@ -34,6 +34,12 @@ public sealed class ProductionUsageReportSetup : IUsageReportSetup
 
         _systems = systems ?? ProductionUsageReportSources.Systems(_resolver);
 
+        // Replaced sources are not the systems' own, and neither is history.
+        if (sources is not null)
+        {
+            _systems = _systems with { OpenHistory = null };
+        }
+
         _sources = sources ?? OpenSourcesAsync;
     }
 
@@ -100,10 +106,18 @@ public sealed class ProductionUsageReportSetup : IUsageReportSetup
             throw new InvalidOperationException(NoItemsReason);
         }
 
+        var history =
+            _systems.OpenHistory is { } open
+                ? await open(cancellationToken)
+                : null;
+
         return new UsageReportRun(
             SupportToolkitMode.Production,
             items,
-            await _sources(cancellationToken));
+            await _sources(cancellationToken))
+        {
+            History = history
+        };
     }
 
     /// <summary>

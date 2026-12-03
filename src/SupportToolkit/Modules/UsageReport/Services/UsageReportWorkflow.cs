@@ -58,6 +58,14 @@ public sealed class UsageReportWorkflow
         _setup.GetAvailabilityAsync(cancellationToken);
 
     public async Task<Models.UsageReport> GenerateAsync(
+        CancellationToken cancellationToken = default) =>
+        (await RunAsync(cancellationToken)).Report;
+
+    /// <summary>
+    /// The report, and the history source of the system it was read from.
+    /// No history is read here.
+    /// </summary>
+    public async Task<(Models.UsageReport Report, IUsageHistorySource? History)> RunAsync(
         CancellationToken cancellationToken = default)
     {
         var run = await _setup.OpenAsync(cancellationToken);
@@ -94,7 +102,7 @@ public sealed class UsageReportWorkflow
                     tenants.Tenants.Select(tenant => tenant.Id).ToArray(),
                     cancellationToken);
 
-            return UsageReportBuilder.Build(
+            var report = UsageReportBuilder.Build(
                 new UsageReportInputs(
                     headers,
                     billing,
@@ -105,6 +113,8 @@ public sealed class UsageReportWorkflow
                     storage),
                 _timeProvider.GetUtcNow(),
                 run.Mode);
+
+            return (report, run.History);
         }
     }
 

@@ -28,5 +28,8 @@ public sealed class FixtureUsageReportSetup : IUsageReportSetup
             new UsageReportRun(
                 SupportToolkitMode.Fixture,
                 FixtureUsageReportSources.BackupItems,
-                new FixtureUsageReportSources()));
+                new FixtureUsageReportSources())
+            {
+                History = new FixtureUsageHistorySource()
+            });
 }

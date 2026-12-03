@@ -45,6 +45,7 @@ public static class UsageReportComposition
             commercial.Open,
             backup.Open)
         {
+            OpenHistory = backup.OpenHistory,
             Names = async token =>
             {
                 var (backupName, gbNote, showsTerabytes) = await backup.Name(token);
