@@ -1,4 +1,6 @@
 @page "/"
+@using Microsoft.AspNetCore.Components.Forms
+@using SupportToolkit.Composition
 @inject WebAppState State
 
 <h1>Profile</h1>
@@ -27,8 +29,8 @@ else
         <div class="banner warn">
             <strong>No profile is configured yet.</strong>
             <span>
-                Run <code>SupportToolkit configure</code> in a terminal to create one,
-                then reload this page.
+                Import a settings file you were sent (below), or run
+                <code>SupportToolkit configure</code> in a terminal to create one and reload this page.
             </span>
         </div>
     }
@@ -98,12 +100,109 @@ else
 
 }
 
+@* Also offered when the settings cannot be read: importing working
+   settings is how that is put right. *@
+@if (State.Import is { } import && (_status is not null || _loadError is not null))
+{
+    <h2>Import settings</h2>
+    <p class="muted">
+        Replaces the settings this computer uses with a settings file you were sent.
+        The current settings are kept beside them as a dated backup, never overwritten.
+        A settings file holds no passwords or client secrets.
+    </p>
+
+    <p>
+        <label>
+            Choose a settings file:
+            <InputFile OnChange="ImportChosenAsync" accept=".json" disabled="@_busy" />
+        </label>
+    </p>
+    <p class="muted">The file is copied in; the original stays where you chose it from, so delete it afterwards.</p>
+
+    <p>
+        <button type="button" class="secondary" disabled="@_busy" @onclick="ImportFromFolderAsync">
+            Import from the SupportToolkit folder
+        </button>
+    </p>
+    <p class="muted">Moves the one settings file in <code>@import.ApplicationFolder</code> into place, as Import config.cmd does.</p>
+
+    @if (_loadError is not null && _message is not null)
+    {
+        <div class="banner bad">@_message</div>
+    }
+
+    @if (_import is { } report)
+    {
+        <ImportOutcome Report="report" />
+    }
+}
+
 @code {
     private ConfigurationStatus? _status;
     private string? _loadError;
     private string? _message;
     private bool _messageIsError;
     private bool _busy;
+    private ConfigurationImportReport? _import;
+
+    /// <summary>
+    /// The profile and the settings may not change under a Zendesk bulk
+    /// delete: its sign-in belongs to one instance.
+    /// </summary>
+    private bool BlockedByBulkDelete()
+    {
+        if (State.BulkDelete is not ({ IsDeleting: true } or { Busy: not null }))
+        {
+            return false;
+        }
+
+        _message = "Zendesk bulk delete is working. Wait for it to finish before changing profile or settings.";
+        _messageIsError = true;
+        return true;
+    }
+
+    private Task ImportChosenAsync(InputFileChangeEventArgs chosen) =>
+        ImportAsync(
+            import => import.ImportContentAsync(
+                // One byte over the limit, so the importer reports the size.
+                chosen.File.OpenReadStream(import.MaxContentBytes + 1)));
+
+    private Task ImportFromFolderAsync() =>
+        ImportAsync(import => import.ImportFromApplicationFolderAsync());
+
+    private async Task ImportAsync(
+        Func<ConfigurationImportService, Task<ConfigurationImportReport>> run)
+    {
+        if (State.Import is not { } import || BlockedByBulkDelete())
+        {
+            return;
+        }
+
+        _busy = true;
+        _message = null;
+        _import = null;
+
+        try
+        {
+            _import = await run(import);
+
+            if (_import.Imported && State.BulkDelete is { } bulkDelete)
+            {
+                await bulkDelete.ResetAsync();
+            }
+
+            await LoadAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _message = "The settings could not be imported: " + exception.Message;
+            _messageIsError = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     protected override async Task OnInitializedAsync() =>
         await LoadAsync();
@@ -124,14 +223,13 @@ else
 
     private async Task SwitchAsync(string profileName)
     {
-        if (State.BulkDelete is { IsDeleting: true } or { Busy: not null })
+        if (BlockedByBulkDelete())
         {
-            _message = "Zendesk bulk delete is working. Wait for it to finish before changing profile.";
-            _messageIsError = true;
             return;
         }
 
         _busy = true;
+        _import = null;
 
         try
         {

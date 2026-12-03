@@ -151,7 +151,12 @@ try
                         UsageReportComposition.Workflow(
                             configurationResolver,
                             usageProgress.Write)),
-                    usageProgress)));
+                    usageProgress),
+                // The same folder Import config.cmd imports from.
+                new ConfigurationImportService(
+                    configurationStore,
+                    secretStore,
+                    AppContext.BaseDirectory)));
     }
 
     /*

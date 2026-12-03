@@ -17,7 +17,8 @@ public sealed class WebAppState
         ConfigurationStatusService status,
         AggregatorWebSession? aggregator = null,
         BulkDeleteWebSession? bulkDelete = null,
-        UsageReportWebSession? usageReport = null)
+        UsageReportWebSession? usageReport = null,
+        ConfigurationImportService? import = null)
     {
         Status =
             status ?? throw new ArgumentNullException(nameof(status));
@@ -25,7 +26,13 @@ public sealed class WebAppState
         Aggregator = aggregator;
         BulkDelete = bulkDelete;
         UsageReport = usageReport;
+        Import = import;
     }
+
+    /// <summary>
+    /// Importing a settings file, or null in a host that offers none.
+    /// </summary>
+    public ConfigurationImportService? Import { get; }
 
     public ViewSettings View { get; } = new();
 

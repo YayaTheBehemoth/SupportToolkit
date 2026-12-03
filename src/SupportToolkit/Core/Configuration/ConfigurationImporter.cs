@@ -174,6 +174,101 @@ public sealed class ConfigurationImporter
         return await MoveIntoPlaceAsync(full, [], cancellationToken);
     }
 
+    /// <summary>
+    /// The most a settings file handed over as content may hold. Real ones
+    /// are a few kilobytes.
+    /// </summary>
+    public const long MaxContentBytes = 1024 * 1024;
+
+    /// <summary>
+    /// Puts settings that arrive as content, not as a file on this
+    /// computer (a file chosen in the web page), into place, with the same
+    /// checks and backup as a file. The original stays where it was: only
+    /// whoever chose it can remove it.
+    /// </summary>
+    public async Task<ConfigurationImportResult> ImportContentAsync(
+        Stream content,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        var targetPath = Path.GetFullPath(_target.ConfigurationPath);
+
+        var directory =
+            Path.GetDirectoryName(targetPath)
+            ?? throw new InvalidOperationException(
+                "The settings folder could not be worked out.");
+
+        Directory.CreateDirectory(directory);
+
+        // Beside the settings, so putting it in place is a rename.
+        var temporary = Path.Combine(
+            directory,
+            $"{Path.GetFileName(targetPath)}.import-{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            if (!await CopyLimitedAsync(content, temporary, cancellationToken))
+            {
+                return Result(
+                    ConfigurationImportOutcome.NotAConfiguration,
+                    null,
+                    null,
+                    [],
+                    [$"The chosen file: it is larger than {MaxContentBytes / 1024 / 1024} MB, which no settings file is."]);
+            }
+
+            var problem = await CheckAsync(temporary, cancellationToken);
+
+            if (problem is not null)
+            {
+                return Result(
+                    ConfigurationImportOutcome.NotAConfiguration,
+                    null,
+                    null,
+                    [],
+                    [$"The chosen file: {problem}"]);
+            }
+
+            return await MoveIntoPlaceAsync(temporary, [], cancellationToken)
+                with { Source = null };
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
+    /// <returns>False when the content is larger than MaxContentBytes.</returns>
+    private static async Task<bool> CopyLimitedAsync(
+        Stream content,
+        string path,
+        CancellationToken cancellationToken)
+    {
+        await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+
+        while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            total += read;
+
+            if (total > MaxContentBytes)
+            {
+                return false;
+            }
+
+            await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        return true;
+    }
+
     private async Task<ConfigurationImportResult> MoveIntoPlaceAsync(
         string source,
         IReadOnlyList<string> skipped,
