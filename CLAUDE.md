@@ -42,6 +42,7 @@ The user must be able to defend everything that ships.
 - Before any commit, push, tag, release or deployment (code, packaging, Intune configuration), run a teach-back: the user explains the change in his own words, then answers 3–5 scenario questions on edge cases, failure modes, design choices and rollback.
 - Grade each answer correct / fuzzy / wrong and drill the gaps until they are solid.
 - If he can't explain it, it doesn't ship. No exception for small changes, and never skip this to save time.
+- A merge or release of changes that already passed a teach-back needs one only for what is new: what the release contains, what it changes for users, and how to roll it back.
 
 ## Keeping this file current
 

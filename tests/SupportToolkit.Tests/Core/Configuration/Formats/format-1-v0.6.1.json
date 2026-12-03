@@ -1,0 +1,86 @@
+{
+  "activeProfile": "work",
+  "connections": {
+    "acronis": {
+      "acr": {
+        "datacenterUrl": "https://example.acronis.invalid",
+        "clientId": "example-acronis-client"
+      }
+    },
+    "zendesk": {
+      "zd": {
+        "subdomain": "example",
+        "clientId": "example-zendesk-client",
+        "submitterId": 101,
+        "requesterId": 102,
+        "destinations": {
+          "dev": { "groupId": 11 }
+        }
+      }
+    },
+    "zendeskDeletion": {
+      "del": {
+        "subdomain": "example",
+        "clientId": "example-public-client"
+      }
+    },
+    "businessCentral": {
+      "bc": {
+        "tenantId": "00000000-0000-0000-0000-000000000001",
+        "clientId": "00000000-0000-0000-0000-000000000002",
+        "environment": "example-environment",
+        "companyId": "00000000-0000-0000-0000-000000000003",
+        "companyName": "Example Company",
+        "apiPublisher": "example",
+        "apiGroup": "subscriptions",
+        "apiVersion": "v1.0"
+      }
+    },
+    "duplicati": {
+      "lab": {
+        "customers": {
+          "example-customer": {
+            "servers": {
+              "machine-a": { "url": "http://127.0.0.1:8200" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "profiles": {
+    "work": {
+      "acronisConnection": "acr",
+      "zendeskConnection": "zd",
+      "zendeskDestination": "dev",
+      "zendeskDeletionConnection": "del",
+      "businessCentralConnection": "bc",
+      "monitoringScope": {
+        "backup-aggregator": {
+          "monitoringItemNumber": "EXAMPLE-MONITORING",
+          "monitoringItemNumbers": [ "EXAMPLE-MONITORING", "EXAMPLE-MONITORING-2" ],
+          "serviceItemNumbers": [ "EXAMPLE-BACKUP" ],
+          "excludedTenantIds": [ "00000000-0000-0000-0000-000000000004" ]
+        }
+      },
+      "review": {
+        "backup-aggregator": {
+          "inProgressMaxWaitSeconds": 600,
+          "inProgressPollIntervalSeconds": 30
+        }
+      },
+      "modules": {
+        "backup-aggregator": "production",
+        "usage-report": "production"
+      }
+    },
+    "selected": {
+      "commercial": { "provider": "businesscentral", "connection": "bc" },
+      "backup": { "provider": "duplicati", "connection": "lab" },
+      "ticketing": { "provider": "zendesk", "connection": "zd", "destination": "dev" },
+      "monitoringScope": {},
+      "review": {},
+      "modules": { "backup-aggregator": "fixture" }
+    }
+  }
+}

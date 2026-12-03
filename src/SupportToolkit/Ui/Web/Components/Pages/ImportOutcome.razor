@@ -1,0 +1,84 @@
+@using SupportToolkit.Composition
+@* What a settings import did. Secrets are named, never shown. *@
+
+@{
+    var result = Report.Result;
+}
+
+@switch (result.Outcome)
+{
+    case ConfigurationImportOutcome.Imported:
+        <div class="banner ok">
+            <strong>Settings imported.</strong>
+            <span>
+                @(Report.ActiveProfile is { } active
+                    ? $"Profile '{active}' is active."
+                    : "The imported settings name no active profile that exists; choose one above.")
+            </span>
+            @if (result.Backup is { } backup)
+            {
+                <span>The settings that were there before are kept as <code>@backup</code>.</span>
+            }
+        </div>
+
+        @if (Report.CheckProblem is { } problem)
+        {
+            <div class="banner warn">
+                <strong>The secrets these settings need could not be checked.</strong>
+                <span>@problem</span>
+            </div>
+        }
+        else if (Report.MissingSecrets.Count > 0)
+        {
+            <div class="banner warn">
+                <strong>These connections need a secret on this computer:</strong>
+                <ul>
+                    @foreach (var missing in Report.MissingSecrets)
+                    {
+                        <li>@missing.Provider connection '@missing.ConnectionName': @missing.SecretName</li>
+                    }
+                </ul>
+                <span>
+                    Enter them in a terminal with <code>SupportToolkit configure</code>;
+                    <code>SupportToolkit configure status</code> shows what is still missing.
+                </span>
+            </div>
+        }
+        break;
+
+    case ConfigurationImportOutcome.AlreadyInPlace:
+        <div class="banner ok"><strong>That file is already the settings file in use.</strong> <span>Nothing was changed.</span></div>
+        break;
+
+    case ConfigurationImportOutcome.MoreThanOneFound:
+        <div class="banner bad">
+            <strong>More than one settings file was found, so none was used.</strong>
+            <span>Leave only the one you want in the folder and try again: @string.Join(", ", result.Candidates)</span>
+        </div>
+        break;
+
+    case ConfigurationImportOutcome.NotAConfiguration:
+        <div class="banner bad">
+            <strong>That is not a settings file SupportToolkit can use. Nothing was changed.</strong>
+            @foreach (var line in result.Skipped)
+            {
+                <span>@line</span>
+            }
+        </div>
+        break;
+
+    default:
+        <div class="banner bad">
+            <strong>No settings file was found in the folder. Nothing was changed.</strong>
+            <span>Put the file you were sent next to SupportToolkit.exe (Start menu: SupportToolkit folder) and try again.</span>
+            @foreach (var line in result.Skipped)
+            {
+                <span>@line</span>
+            }
+        </div>
+        break;
+}
+
+@code {
+    [Parameter, EditorRequired] public ConfigurationImportReport Report { get; set; } = default!;
+}

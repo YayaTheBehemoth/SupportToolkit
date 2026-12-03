@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace SupportToolkit.Core.Configuration;
 
 public enum ConfigurationImportOutcome
@@ -30,7 +28,14 @@ public sealed record ConfigurationImportResult(
     string Target,
     string? Backup,
     IReadOnlyList<string> Candidates,
-    IReadOnlyList<string> Skipped);
+    IReadOnlyList<string> Skipped)
+{
+    /// <summary>
+    /// For settings imported as content: the SHA-256 of what was imported
+    /// (see HandedOverCopies), so the original can be recognised.
+    /// </summary>
+    public string? ContentFingerprint { get; init; }
+}
 
 /// <summary>
 /// Moves a settings file that was handed over (for example by a password
@@ -176,6 +181,110 @@ public sealed class ConfigurationImporter
         return await MoveIntoPlaceAsync(full, [], cancellationToken);
     }
 
+    /// <summary>
+    /// The most a settings file handed over as content may hold. Real ones
+    /// are a few kilobytes.
+    /// </summary>
+    public const long MaxContentBytes = 1024 * 1024;
+
+    /// <summary>
+    /// Puts settings that arrive as content, not as a file on this
+    /// computer (a file chosen in the web page), into place, with the same
+    /// checks and backup as a file. The original stays where it was: only
+    /// whoever chose it can remove it.
+    /// </summary>
+    public async Task<ConfigurationImportResult> ImportContentAsync(
+        Stream content,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        var targetPath = Path.GetFullPath(_target.ConfigurationPath);
+
+        var directory =
+            Path.GetDirectoryName(targetPath)
+            ?? throw new InvalidOperationException(
+                "The settings folder could not be worked out.");
+
+        Directory.CreateDirectory(directory);
+
+        // Beside the settings, so putting it in place is a rename.
+        var temporary = Path.Combine(
+            directory,
+            $"{Path.GetFileName(targetPath)}.import-{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            var fingerprint = await CopyLimitedAsync(content, temporary, cancellationToken);
+
+            if (fingerprint is null)
+            {
+                return Result(
+                    ConfigurationImportOutcome.NotAConfiguration,
+                    null,
+                    null,
+                    [],
+                    [$"The chosen file: it is larger than {MaxContentBytes / 1024 / 1024} MB, which no settings file is."]);
+            }
+
+            var problem = await CheckAsync(temporary, cancellationToken);
+
+            if (problem is not null)
+            {
+                return Result(
+                    ConfigurationImportOutcome.NotAConfiguration,
+                    null,
+                    null,
+                    [],
+                    [$"The chosen file: {problem}"]);
+            }
+
+            return await MoveIntoPlaceAsync(temporary, [], cancellationToken)
+                with { Source = null, ContentFingerprint = fingerprint };
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
+    /// <returns>
+    /// The content's fingerprint, or null when it is larger than
+    /// MaxContentBytes.
+    /// </returns>
+    private static async Task<string?> CopyLimitedAsync(
+        Stream content,
+        string path,
+        CancellationToken cancellationToken)
+    {
+        await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(
+            System.Security.Cryptography.HashAlgorithmName.SHA256);
+
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+
+        while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            total += read;
+
+            if (total > MaxContentBytes)
+            {
+                return null;
+            }
+
+            hash.AppendData(buffer, 0, read);
+            await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
     private async Task<ConfigurationImportResult> MoveIntoPlaceAsync(
         string source,
         IReadOnlyList<string> skipped,
@@ -226,22 +335,8 @@ public sealed class ConfigurationImporter
             skipped);
     }
 
-    private string BackupPathFor(string targetPath)
-    {
-        var stamp =
-            _timeProvider
-                .GetLocalNow()
-                .ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-
-        var path = $"{targetPath}.bak-{stamp}";
-
-        for (var counter = 2; File.Exists(path); counter++)
-        {
-            path = $"{targetPath}.bak-{stamp}-{counter}";
-        }
-
-        return path;
-    }
+    private string BackupPathFor(string targetPath) =>
+        ConfigurationFormat.BackupPathFor(targetPath, _timeProvider.GetLocalNow());
 
     /// <summary>
     /// Null when the file is a SupportToolkit settings file, otherwise
@@ -260,6 +355,12 @@ public sealed class ConfigurationImporter
             return configuration.Profiles.Count == 0
                 ? "not a SupportToolkit settings file (it has no profiles)."
                 : null;
+        }
+        catch (ConfigurationTooNewException exception)
+        {
+            return
+                $"it was written by a newer SupportToolkit (settings format {exception.FileVersion}; " +
+                $"this version reads format {exception.SupportedVersion} or older). Update SupportToolkit first.";
         }
         catch (InvalidOperationException)
         {
