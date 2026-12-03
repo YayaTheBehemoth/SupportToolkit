@@ -11,6 +11,12 @@ namespace SupportToolkit.Core.Configuration;
 /// </summary>
 public sealed class SupportToolkitConfiguration : ConfigurationNode
 {
+    /// <summary>
+    /// The file's format (see ConfigurationFormat). Set by the store when
+    /// it saves; anything set here is replaced.
+    /// </summary>
+    public int? FormatVersion { get; set; }
+
     public string ActiveProfile { get; set; } = "local-dev";
 
     public SupportToolkitConnections Connections { get; set; } =

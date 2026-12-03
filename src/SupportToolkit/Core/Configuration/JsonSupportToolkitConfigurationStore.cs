@@ -1,6 +1,7 @@
 
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace SupportToolkit.Core.Configuration;
@@ -31,12 +32,29 @@ public sealed class JsonSupportToolkitConfigurationStore
         "SupportToolkit";
 
     private readonly JsonSerializerOptions _serializerOptions;
+    private readonly ConfigurationFormat _format;
+    private readonly TimeProvider _timeProvider;
 
     public string ConfigurationPath { get; }
 
     public JsonSupportToolkitConfigurationStore(
         string configurationPath)
+        : this(configurationPath, ConfigurationFormat.Default)
     {
+    }
+
+    /// <summary>
+    /// With another format than this build's, to test upgrades that do not
+    /// exist yet.
+    /// </summary>
+    public JsonSupportToolkitConfigurationStore(
+        string configurationPath,
+        ConfigurationFormat format,
+        TimeProvider? timeProvider = null)
+    {
+        _format = format ?? throw new ArgumentNullException(nameof(format));
+        _timeProvider = timeProvider ?? TimeProvider.System;
+
         if (string.IsNullOrWhiteSpace(
                 configurationPath))
         {
@@ -144,48 +162,159 @@ public sealed class JsonSupportToolkitConfigurationStore
             return new SupportToolkitConfiguration();
         }
 
+        var text =
+            await File.ReadAllTextAsync(
+                ConfigurationPath,
+                cancellationToken);
+
+        var version =
+            ReadFormat(text);
+
+        if (version > _format.Current)
+        {
+            throw new ConfigurationTooNewException(
+                ConfigurationPath,
+                version,
+                _format.Current);
+        }
+
+        SupportToolkitConfiguration? configuration;
+
         try
         {
-            await using var stream =
-                new FileStream(
-                    ConfigurationPath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read,
-                    bufferSize:
-                        4096,
-                    useAsync:
-                        true
-                );
-
-            var configuration =
-                await JsonSerializer.DeserializeAsync<
-                    SupportToolkitConfiguration>(
-                    stream,
-                    _serializerOptions,
-                    cancellationToken
-                );
-
-            if (configuration is null)
-            {
-                throw new InvalidOperationException(
-                    "SupportToolkit configuration file was empty."
-                );
-            }
-
-            NormalizeConfiguration(
-                configuration
+            /*
+             * A file in this build's format is read exactly as before.
+             * An older one is upgraded in memory only: reading never
+             * writes. The next save rewrites it in the current format,
+             * keeping a copy of the older file first.
+             */
+            configuration =
+                version == _format.Current
+                    ? JsonSerializer.Deserialize<SupportToolkitConfiguration>(
+                        text,
+                        _serializerOptions)
+                    : Upgraded(text, version)
+                        .Deserialize<SupportToolkitConfiguration>(
+                            _serializerOptions);
+        }
+        catch (JsonException exception)
+        {
+            // The path names the setting; the value is never repeated.
+            throw new InvalidOperationException(
+                "SupportToolkit configuration file has a setting with a value " +
+                $"of the wrong type ({exception.Path ?? "unknown setting"}): " +
+                ConfigurationPath,
+                exception
             );
+        }
 
-            return configuration;
+        if (configuration is null)
+        {
+            throw new InvalidOperationException(
+                "SupportToolkit configuration file was empty."
+            );
+        }
+
+        NormalizeConfiguration(
+            configuration
+        );
+
+        // What was read is now in this build's format.
+        configuration.FormatVersion =
+            _format.Current;
+
+        return configuration;
+    }
+
+    /// <summary>
+    /// The file's format. Broken JSON is reported with its line, never its
+    /// content.
+    /// </summary>
+    private int ReadFormat(string text)
+    {
+        JsonDocument document;
+
+        try
+        {
+            document = JsonDocument.Parse(text);
         }
         catch (JsonException exception)
         {
             throw new InvalidOperationException(
-                "SupportToolkit configuration file is invalid JSON: " +
+                "SupportToolkit configuration file is invalid JSON" +
+                (exception.LineNumber is { } line
+                    ? $" (line {line + 1})"
+                    : "") +
+                ": " +
                 ConfigurationPath,
                 exception
             );
+        }
+
+        using (document)
+        {
+            return document.RootElement.ValueKind switch
+            {
+                JsonValueKind.Object => ConfigurationFormat.Read(
+                    document.RootElement,
+                    ConfigurationPath),
+                JsonValueKind.Null => throw new InvalidOperationException(
+                    "SupportToolkit configuration file was empty."),
+                _ => throw new InvalidOperationException(
+                    "SupportToolkit configuration file is not a JSON object: " +
+                    ConfigurationPath)
+            };
+        }
+    }
+
+    private JsonObject Upgraded(string text, int version)
+    {
+        JsonObject root;
+
+        try
+        {
+            root = JsonNode.Parse(text)!.AsObject();
+
+            // Reads every setting, so a repeated one is found here.
+            _ = root.ToJsonString();
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidOperationException(
+                "SupportToolkit configuration file has a setting written twice, " +
+                "so it cannot be upgraded; remove one of them: " +
+                ConfigurationPath,
+                exception
+            );
+        }
+
+        _format.Upgrade(root, version);
+
+        return root;
+    }
+
+    /// <summary>
+    /// The format of the file on disk, or null when there is none or it
+    /// cannot be told (a broken file is replaced as before).
+    /// </summary>
+    private async Task<int?> TryReadFormatOnDiskAsync(
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(ConfigurationPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return ReadFormat(
+                await File.ReadAllTextAsync(
+                    ConfigurationPath,
+                    cancellationToken));
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
         }
     }
 
@@ -200,6 +329,21 @@ public sealed class JsonSupportToolkitConfigurationStore
         NormalizeConfiguration(
             configuration
         );
+
+        var onDisk =
+            await TryReadFormatOnDiskAsync(cancellationToken);
+
+        // A newer build's file is never overwritten by an older build.
+        if (onDisk > _format.Current)
+        {
+            throw new ConfigurationTooNewException(
+                ConfigurationPath,
+                onDisk.Value,
+                _format.Current);
+        }
+
+        configuration.FormatVersion =
+            _format.Current;
 
         var directory =
             Path.GetDirectoryName(
@@ -240,6 +384,16 @@ public sealed class JsonSupportToolkitConfigurationStore
                 ),
                 cancellationToken
             );
+
+            // The first save after an upgrade keeps the older file.
+            if (onDisk < _format.Current)
+            {
+                File.Copy(
+                    ConfigurationPath,
+                    ConfigurationFormat.BackupPathFor(
+                        ConfigurationPath,
+                        _timeProvider.GetLocalNow()));
+            }
 
             File.Move(
                 temporaryPath,

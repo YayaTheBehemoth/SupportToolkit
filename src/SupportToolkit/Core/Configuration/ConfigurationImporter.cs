@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace SupportToolkit.Core.Configuration;
 
 public enum ConfigurationImportOutcome
@@ -226,22 +224,8 @@ public sealed class ConfigurationImporter
             skipped);
     }
 
-    private string BackupPathFor(string targetPath)
-    {
-        var stamp =
-            _timeProvider
-                .GetLocalNow()
-                .ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-
-        var path = $"{targetPath}.bak-{stamp}";
-
-        for (var counter = 2; File.Exists(path); counter++)
-        {
-            path = $"{targetPath}.bak-{stamp}-{counter}";
-        }
-
-        return path;
-    }
+    private string BackupPathFor(string targetPath) =>
+        ConfigurationFormat.BackupPathFor(targetPath, _timeProvider.GetLocalNow());
 
     /// <summary>
     /// Null when the file is a SupportToolkit settings file, otherwise
@@ -260,6 +244,12 @@ public sealed class ConfigurationImporter
             return configuration.Profiles.Count == 0
                 ? "not a SupportToolkit settings file (it has no profiles)."
                 : null;
+        }
+        catch (ConfigurationTooNewException exception)
+        {
+            return
+                $"it was written by a newer SupportToolkit (settings format {exception.FileVersion}; " +
+                $"this version reads format {exception.SupportedVersion} or older). Update SupportToolkit first.";
         }
         catch (InvalidOperationException)
         {
