@@ -117,7 +117,7 @@ else
             <InputFile OnChange="ImportChosenAsync" accept=".json" disabled="@_busy" />
         </label>
     </p>
-    <p class="muted">The file is copied in; the original stays where you chose it from, so delete it afterwards.</p>
+    <p class="muted">The file is copied in; afterwards you are offered to delete the original if it is in Downloads or on the Desktop.</p>
 
     <p>
         <button type="button" class="secondary" disabled="@_busy" @onclick="ImportFromFolderAsync">
@@ -134,6 +134,39 @@ else
     @if (_import is { } report)
     {
         <ImportOutcome Report="report" />
+
+        @if (report.ChosenFileName is { } chosenName)
+        {
+            @if (report.HandedOverCopies.Count == 0)
+            {
+                <p class="muted">
+                    @chosenName was not found unchanged in @string.Join(" or ", report.SearchedFolders),
+                    so delete it yourself where you saved it.
+                </p>
+            }
+            else
+            {
+                <div class="banner warn">
+                    <strong>The file you chose is still here:</strong>
+                    @foreach (var copy in report.HandedOverCopies)
+                    {
+                        <span>
+                            <code>@copy</code>
+                            @if (_copyNotes.TryGetValue(copy, out var note))
+                            {
+                                <em>@note</em>
+                            }
+                            else
+                            {
+                                <button type="button" class="secondary" disabled="@_busy"
+                                        @onclick="() => DeleteCopy(report, copy)">Delete it</button>
+                            }
+                        </span>
+                    }
+                    <span>Only an unchanged copy of what was imported is offered; anywhere else, delete it yourself.</span>
+                </div>
+            }
+        }
     }
 }
 
@@ -144,6 +177,27 @@ else
     private bool _messageIsError;
     private bool _busy;
     private ConfigurationImportReport? _import;
+    private readonly Dictionary<string, string> _copyNotes = new(StringComparer.OrdinalIgnoreCase);
+
+    private void DeleteCopy(ConfigurationImportReport report, string path)
+    {
+        if (State.Import is not { } import)
+        {
+            return;
+        }
+
+        try
+        {
+            _copyNotes[path] =
+                import.DeleteHandedOverCopy(report, path)
+                    ? "Deleted."
+                    : "Not deleted: it has changed or is gone since the import.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _copyNotes[path] = "Not deleted: " + exception.Message;
+        }
+    }
 
     /// <summary>
     /// The profile and the settings may not change under a Zendesk bulk
@@ -165,7 +219,8 @@ else
         ImportAsync(
             import => import.ImportContentAsync(
                 // One byte over the limit, so the importer reports the size.
-                chosen.File.OpenReadStream(import.MaxContentBytes + 1)));
+                chosen.File.OpenReadStream(import.MaxContentBytes + 1),
+                chosen.File.Name));
 
     private Task ImportFromFolderAsync() =>
         ImportAsync(import => import.ImportFromApplicationFolderAsync());
@@ -181,6 +236,7 @@ else
         _busy = true;
         _message = null;
         _import = null;
+        _copyNotes.Clear();
 
         try
         {

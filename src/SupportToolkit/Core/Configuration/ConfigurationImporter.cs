@@ -28,7 +28,14 @@ public sealed record ConfigurationImportResult(
     string Target,
     string? Backup,
     IReadOnlyList<string> Candidates,
-    IReadOnlyList<string> Skipped);
+    IReadOnlyList<string> Skipped)
+{
+    /// <summary>
+    /// For settings imported as content: the SHA-256 of what was imported
+    /// (see HandedOverCopies), so the original can be recognised.
+    /// </summary>
+    public string? ContentFingerprint { get; init; }
+}
 
 /// <summary>
 /// Moves a settings file that was handed over (for example by a password
@@ -208,7 +215,9 @@ public sealed class ConfigurationImporter
 
         try
         {
-            if (!await CopyLimitedAsync(content, temporary, cancellationToken))
+            var fingerprint = await CopyLimitedAsync(content, temporary, cancellationToken);
+
+            if (fingerprint is null)
             {
                 return Result(
                     ConfigurationImportOutcome.NotAConfiguration,
@@ -231,7 +240,7 @@ public sealed class ConfigurationImporter
             }
 
             return await MoveIntoPlaceAsync(temporary, [], cancellationToken)
-                with { Source = null };
+                with { Source = null, ContentFingerprint = fingerprint };
         }
         finally
         {
@@ -242,13 +251,19 @@ public sealed class ConfigurationImporter
         }
     }
 
-    /// <returns>False when the content is larger than MaxContentBytes.</returns>
-    private static async Task<bool> CopyLimitedAsync(
+    /// <returns>
+    /// The content's fingerprint, or null when it is larger than
+    /// MaxContentBytes.
+    /// </returns>
+    private static async Task<string?> CopyLimitedAsync(
         Stream content,
         string path,
         CancellationToken cancellationToken)
     {
         await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(
+            System.Security.Cryptography.HashAlgorithmName.SHA256);
 
         var buffer = new byte[81920];
         long total = 0;
@@ -260,13 +275,14 @@ public sealed class ConfigurationImporter
 
             if (total > MaxContentBytes)
             {
-                return false;
+                return null;
             }
 
+            hash.AppendData(buffer, 0, read);
             await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
         }
 
-        return true;
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private async Task<ConfigurationImportResult> MoveIntoPlaceAsync(
