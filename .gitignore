@@ -5,6 +5,9 @@
 
 # Local SupportToolkit environment configuration
 local.config.json
+# Its dated backups and an interrupted import's temporary copy hold the same settings
+local.config.json.bak-*
+local.config.json.import-*.tmp
 # dotenv files
 .env
 
