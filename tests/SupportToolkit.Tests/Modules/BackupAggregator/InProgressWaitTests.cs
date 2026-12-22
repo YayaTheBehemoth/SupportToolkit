@@ -377,6 +377,15 @@ public class InProgressWaitTests
         Assert.Contains("Still in progress at review time", draft.Body);
         Assert.Contains("not final", draft.Body);
         Assert.DoesNotContain("after waiting", draft.Body);
+
+        // The counted resource is named, with the success that made it
+        // healthy, instead of hiding in the healthy total.
+        Assert.Contains("STILL RUNNING, COUNTED AS HEALTHY", draft.Body);
+        Assert.Contains(
+            "- SERVER-01 | Status: In progress | Plan: - " +
+            "| Last activity (UTC): 2026-10-14 01:00 " +
+            "| Last success (UTC): 2026-10-14 01:00",
+            draft.Body);
     }
 
     [Fact]
@@ -406,6 +415,9 @@ public class InProgressWaitTests
 
         Assert.Contains("Status: In progress", draft.Body);
         Assert.Contains("Still in progress at review time", draft.Body);
+
+        // Already named under Attention: not listed a second time.
+        Assert.DoesNotContain("COUNTED AS HEALTHY", draft.Body);
     }
 
     [Fact]
@@ -429,6 +441,7 @@ public class InProgressWaitTests
 
         Assert.DoesNotContain("Still in progress", draft.Body);
         Assert.DoesNotContain("still in progress", draft.Subject);
+        Assert.DoesNotContain("COUNTED AS HEALTHY", draft.Body);
     }
 
     [Fact]

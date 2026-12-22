@@ -39,6 +39,22 @@ public sealed class TenantBackupReport
                 entry.IsInProgress
         );
 
+    /// <summary>
+    /// Resources counted as healthy while a backup is still running:
+    /// they had an earlier successful backup, so they are not findings,
+    /// but their current result is not final.
+    /// </summary>
+    public IReadOnlyList<BackupReportEntry> InProgressHealthyRows =>
+        Entries
+            .Where(
+                entry =>
+                    entry.IsInProgress
+                    && entry.Classification
+                    == BackupReportEntryClassification.Healthy
+            )
+            .ToList()
+            .AsReadOnly();
+
     public bool RequiresReview =>
         FindingsCount > 0
         || UnknownRowsCount > 0;
