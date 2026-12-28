@@ -198,6 +198,11 @@ public sealed class BackupReviewTicketDraftFactory
             report
         );
 
+        AppendInProgressHealthySection(
+            builder,
+            report
+        );
+
         AppendFooter(
             builder,
             report
@@ -357,6 +362,68 @@ public sealed class BackupReviewTicketDraftFactory
             {
                 builder.AppendLine(
                     BuildUnclassifiedLine(
+                        entry
+                    )
+                );
+            }
+
+            builder.AppendLine();
+        }
+    }
+
+    /// <summary>
+    /// In-progress resources counted as healthy, so every resource in the
+    /// "Still in progress" count is named somewhere in the ticket.
+    /// </summary>
+    private static void AppendInProgressHealthySection(
+        StringBuilder builder,
+        AggregatedBackupReport report)
+    {
+        var tenants =
+            report.Tenants
+                .Where(
+                    tenant =>
+                        tenant.InProgressHealthyRows.Count > 0
+                )
+                .OrderBy(
+                    tenant =>
+                        tenant.TenantName,
+                    StringComparer.OrdinalIgnoreCase
+                )
+                .ToList();
+
+        if (tenants.Count == 0)
+        {
+            return;
+        }
+
+        builder.AppendLine(
+            "STILL RUNNING, COUNTED AS HEALTHY"
+        );
+
+        builder.AppendLine(
+            "These had an earlier successful backup. Their current backup had not finished."
+        );
+
+        builder.AppendLine();
+
+        foreach (var tenant in tenants)
+        {
+            builder.AppendLine(
+                Inline(
+                    tenant.TenantName
+                )
+            );
+
+            foreach (var entry in tenant.InProgressHealthyRows
+                         .OrderBy(
+                             entry =>
+                                 entry.ResourceName,
+                             StringComparer.OrdinalIgnoreCase
+                         ))
+            {
+                builder.AppendLine(
+                    BuildFindingLine(
                         entry
                     )
                 );

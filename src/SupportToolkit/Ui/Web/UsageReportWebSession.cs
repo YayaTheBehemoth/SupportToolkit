@@ -90,7 +90,10 @@ public sealed class UsageReportWebSession
 
             State = ReviewRunState.Finished;
         }
+        // Only the operator's cancel is a cancel. A request timeout is
+        // also an OperationCanceledException and must show as a failure.
         catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
         {
             State = ReviewRunState.Cancelled;
         }

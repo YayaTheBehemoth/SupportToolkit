@@ -37,6 +37,10 @@ public sealed class ConsoleBackupAggregatorReporter
             report
         );
 
+        WriteInProgressHealthySection(
+            report
+        );
+
         WriteIncompleteTenantsSection(
             report
         );
@@ -230,6 +234,64 @@ public sealed class ConsoleBackupAggregatorReporter
             foreach (var entry in tenant.UnknownRows)
             {
                 WriteUnclassifiedRow(
+                    entry
+                );
+            }
+
+            Console.WriteLine();
+        }
+    }
+
+    /// <summary>
+    /// In-progress resources counted as healthy. Without this the
+    /// in-progress warning names more resources than the report lists.
+    /// </summary>
+    private static void WriteInProgressHealthySection(
+        AggregatedBackupReport report)
+    {
+        var tenants =
+            report.Tenants
+                .Where(
+                    tenant =>
+                        tenant.InProgressHealthyRows.Count > 0
+                )
+                .OrderBy(
+                    tenant =>
+                        tenant.TenantName,
+                    StringComparer.OrdinalIgnoreCase
+                )
+                .ToList();
+
+        if (tenants.Count == 0)
+        {
+            return;
+        }
+
+        Console.WriteLine(
+            "STILL RUNNING, COUNTED AS HEALTHY"
+        );
+
+        Console.WriteLine(
+            "---------------------------------"
+        );
+
+        Console.WriteLine(
+            "These had an earlier successful backup. Their current backup had not finished."
+        );
+
+        Console.WriteLine();
+
+        foreach (var tenant in tenants)
+        {
+            WriteTenantHeading(
+                tenant.TenantName
+            );
+
+            WriteAttentionHeader();
+
+            foreach (var entry in tenant.InProgressHealthyRows)
+            {
+                WriteAttentionRow(
                     entry
                 );
             }

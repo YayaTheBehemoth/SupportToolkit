@@ -114,6 +114,20 @@
         </div>
     }
 
+    @* In-progress resources that need attention are on the Attention tab;
+       these are the rest, which the Healthy count includes. *@
+    @if (inventory.InProgressHealthy.Count > 0)
+    {
+        <section class="card">
+            <header><h3>Still running, counted as healthy</h3></header>
+            <p class="muted">
+                These had an earlier successful backup, so they are counted as healthy.
+                Their current backup had not finished. Any other in-progress resources are listed under Attention.
+            </p>
+            <TenantEntries Tenants="inventory.InProgressHealthy" />
+        </section>
+    }
+
     @* Totals only: the problem counts are on the tabs below. *@
     <section class="card">
         <header><h3>Checked</h3></header>

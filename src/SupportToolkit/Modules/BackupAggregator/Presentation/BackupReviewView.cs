@@ -77,7 +77,8 @@ public sealed record BackupReviewView(
     InventoryTrust Trust,
     IReadOnlyList<TenantEntriesView> Attention,
     IReadOnlyList<TenantEntriesView> UnclassifiedTenants,
-    IReadOnlyList<TenantFailureView> Incomplete)
+    IReadOnlyList<TenantFailureView> Incomplete,
+    IReadOnlyList<TenantEntriesView> InProgressHealthy)
 {
     public bool NothingReviewed => ResourcesChecked == 0;
 
@@ -134,7 +135,16 @@ public sealed record BackupReviewView(
                     tenant => tenant.UnknownRows,
                     unclassified: true)
                 : [],
-            incomplete);
+            incomplete,
+            // Still running but counted as healthy: listed so the
+            // in-progress count can be traced to resources.
+            detailsTrusted
+                ? Group(
+                    report,
+                    tenant => tenant.InProgressHealthyRows.Count > 0,
+                    tenant => tenant.InProgressHealthyRows,
+                    unclassified: false)
+                : []);
     }
 
     private static TenantEntriesView[] Group(

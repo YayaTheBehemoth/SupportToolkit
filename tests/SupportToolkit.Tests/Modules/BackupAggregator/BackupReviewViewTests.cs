@@ -273,6 +273,81 @@ public class BackupReviewViewTests
         Assert.Equal(4, BackupReviewView.From(report).InProgressPending);
     }
 
+    [Fact]
+    public void EveryInProgressResource_IsListed_EvenWhenCountedAsHealthy()
+    {
+        // Regression: the banner counted 2 in progress while only the one
+        // needing review was listed; the other was hidden in Healthy.
+        var report =
+            Report(
+            [
+                new TenantBackupReport
+                {
+                    TenantName = "Tenant A",
+                    Entries =
+                    [
+                        Entry("never-backed-up", BackupReportEntryClassification.NeedsReview,
+                            state: "running", result: "running"),
+                        Entry("disk-1", BackupReportEntryClassification.Healthy)
+                    ]
+                },
+                new TenantBackupReport
+                {
+                    TenantName = "Tenant B",
+                    Entries =
+                    [
+                        Entry("backed-up-before", BackupReportEntryClassification.Healthy,
+                            state: "running", result: "running")
+                    ]
+                }
+            ]);
+
+        var view = BackupReviewView.From(report);
+
+        Assert.Equal(2, view.InProgressPending);
+
+        var attention = Assert.Single(Assert.Single(view.Attention).Entries);
+        Assert.Equal("never-backed-up", attention.Resource);
+
+        var tenant = Assert.Single(view.InProgressHealthy);
+        Assert.Equal("Tenant B", tenant.Tenant);
+        var running = Assert.Single(tenant.Entries);
+        Assert.Equal("backed-up-before", running.Resource);
+        Assert.Equal("In progress", running.Status);
+
+        Assert.Equal(
+            view.InProgressPending,
+            view.Attention
+                .Concat(view.UnclassifiedTenants)
+                .Concat(view.InProgressHealthy)
+                .SelectMany(entries => entries.Entries)
+                .Count(entry => entry.IsInProgress));
+    }
+
+    [Fact]
+    public void AnAccountingError_WithholdsTheInProgressHealthyList()
+    {
+        var report =
+            Report(
+            [
+                new TenantBackupReport
+                {
+                    TenantName = "Tenant A",
+                    Entries =
+                    [
+                        Entry("backed-up-before", BackupReportEntryClassification.Healthy,
+                            state: "running", result: "running"),
+                        Entry("odd", (BackupReportEntryClassification)99)
+                    ]
+                }
+            ]);
+
+        var view = BackupReviewView.From(report);
+
+        Assert.Equal(InventoryTrust.AccountingError, view.Trust);
+        Assert.Empty(view.InProgressHealthy);
+    }
+
     private sealed class Secrets : ISecretStore
     {
         public Task<string?> GetSecretAsync(

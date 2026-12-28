@@ -146,8 +146,11 @@ else
             }
             else
             {
-                <div class="banner warn">
-                    <strong>The file you chose is still here:</strong>
+                var allDeleted =
+                    report.HandedOverCopies.All(_deletedCopies.Contains);
+
+                <div class="banner @(allDeleted ? "ok" : "warn")">
+                    <strong>@(allDeleted ? "The file you chose has been deleted:" : "The file you chose is still here:")</strong>
                     @foreach (var copy in report.HandedOverCopies)
                     {
                         <span>
@@ -163,7 +166,10 @@ else
                             }
                         </span>
                     }
-                    <span>Only an unchanged copy of what was imported is offered; anywhere else, delete it yourself.</span>
+                    @if (!allDeleted)
+                    {
+                        <span>Only an unchanged copy of what was imported is offered; anywhere else, delete it yourself.</span>
+                    }
                 </div>
             }
         }
@@ -179,6 +185,10 @@ else
     private ConfigurationImportReport? _import;
     private readonly Dictionary<string, string> _copyNotes = new(StringComparer.OrdinalIgnoreCase);
 
+    // Only copies this page actually deleted: the banner's heading follows
+    // these, not the notes, so a failed delete still says "still here".
+    private readonly HashSet<string> _deletedCopies = new(StringComparer.OrdinalIgnoreCase);
+
     private void DeleteCopy(ConfigurationImportReport report, string path)
     {
         if (State.Import is not { } import)
@@ -188,10 +198,15 @@ else
 
         try
         {
-            _copyNotes[path] =
-                import.DeleteHandedOverCopy(report, path)
-                    ? "Deleted."
-                    : "Not deleted: it has changed or is gone since the import.";
+            if (import.DeleteHandedOverCopy(report, path))
+            {
+                _deletedCopies.Add(path);
+                _copyNotes[path] = "Deleted.";
+            }
+            else
+            {
+                _copyNotes[path] = "Not deleted: it has changed or is gone since the import.";
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -237,6 +252,7 @@ else
         _message = null;
         _import = null;
         _copyNotes.Clear();
+        _deletedCopies.Clear();
 
         try
         {

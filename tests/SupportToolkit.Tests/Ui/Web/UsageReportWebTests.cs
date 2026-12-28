@@ -117,6 +117,22 @@ public class UsageReportWebSessionTests
     }
 
     [Fact]
+    public async Task ARequestTimeout_IsAFailure_NotACancel()
+    {
+        var web =
+            UsageReportWebSupport.Web(
+                UsageReportWebSupport.Resolver(SupportToolkitMode.Production),
+                _ => throw new TaskCanceledException());
+
+        web.Start();
+        await WaitUntilDone(web);
+
+        Assert.Equal(ReviewRunState.Failed, web.State);
+        Assert.Contains("timed out", web.Error);
+        Assert.Null(web.Report.CurrentReport);
+    }
+
+    [Fact]
     public async Task ACancelledRun_ShowsNoReport()
     {
         var web =

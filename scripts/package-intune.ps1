@@ -116,12 +116,15 @@ try {
     @"
 # SupportToolkit $Version - Intune settings
 
-Upload ``SupportToolkit-$Version.intunewin`` as a **Windows app (Win32)**.
-A new version: open the existing app, **Properties > App information > Edit**,
-select the new file, then change the detection rule's value to ``$Version``.
+Each release is a **new** Intune app. Do not replace the file in the
+previous app: the new app supersedes it, so the previous version stays
+available to roll back to.
+
+Upload ``SupportToolkit-$Version.intunewin`` as a **Windows app (Win32)**
+in a new app, with the settings below.
 
 ## App information
-- Name: SupportToolkit
+- Name: SupportToolkit $Version
 - Publisher: (your organisation)
 - App version: $Version
 
@@ -146,9 +149,25 @@ select the new file, then change the detection rule's value to ``$Version``.
 - Detection method: String comparison, Equals ``$Version``
 - Associated with a 32-bit app on 64-bit clients: No
 
+## Supersedence
+- Add the previous SupportToolkit app.
+- Uninstall previous version: **No** (Update: installs over it, settings stay).
+
 ## Assignments
-- Available for enrolled devices: the group of people who should be able to install it
-  from Company Portal (start with a test group of one).
+1. First: **Available for enrolled devices** to the test group only, with
+   **Auto-update: Yes**. Test the update end to end on a real install.
+2. Then: assign it to everyone who has the previous app.
+- Auto-update reaches only users who installed the previous app from
+  Company Portal (Available), and can take up to two check-ins (8 to 16 hours).
+- The superseded app is hidden in Company Portal.
+
+## Rollback
+Supersedence never rolls back by itself.
+1. Remove this app's assignments, or its supersedence, so the previous app is offered again.
+2. Reinstall the previous app on the machines that already updated.
+- Detection needs no change: each app checks its own version.
+- The settings file is kept, so the previous version reads it again,
+  provided this release did not change the settings format.
 
 ## What the user gets
 - Start menu > SupportToolkit > **SupportToolkit** (starts the web UI),
