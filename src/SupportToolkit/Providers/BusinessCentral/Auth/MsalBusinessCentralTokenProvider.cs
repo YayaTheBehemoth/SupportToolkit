@@ -150,7 +150,9 @@ public sealed class MsalBusinessCentralTokenProvider
         catch (MsalException exception)
         {
             throw new BusinessCentralAuthenticationException(
-                "Business Central sign-in could not be refreshed.",
+                BusinessCentralSignInFailure.Describe(
+                    exception,
+                    "sign-in refresh"),
                 exception
             );
         }
@@ -221,7 +223,9 @@ public sealed class MsalBusinessCentralTokenProvider
         catch (MsalException exception)
         {
             throw new BusinessCentralAuthenticationException(
-                "Business Central sign-in failed or was cancelled.",
+                BusinessCentralSignInFailure.Describe(
+                    exception,
+                    "sign-in"),
                 exception
             );
         }
