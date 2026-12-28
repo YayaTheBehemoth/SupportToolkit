@@ -180,6 +180,34 @@ public class AggregatorWebSessionTests
     }
 
     [Fact]
+    public async Task ARequestTimeout_IsAFailure_NotACancel()
+    {
+        // Regression: HttpClient reports a timeout as a
+        // TaskCanceledException, which the page showed as "cancelled".
+        var (_, _, resolver) =
+            Create(
+                FullConfiguration(SupportToolkitMode.Production),
+                FullSecrets());
+
+        var session =
+            new AggregatorWebSession(
+                new BackupReviewSession(
+                    BackupAggregatorComposition.Workflow(resolver),
+                    BackupAggregatorComposition.ScopedWorkflow(
+                        resolver,
+                        evidenceSourceFactory:
+                            _ => throw new TaskCanceledException())),
+                new ProgressFeed());
+
+        session.Start();
+        await WaitUntilDone(session);
+
+        Assert.Equal(ReviewRunState.Failed, session.State);
+        Assert.Null(session.Review.CurrentReview);
+        Assert.Contains("timed out", session.Error);
+    }
+
+    [Fact]
     public void TheProgressFeed_KeepsOnlyTheLatestMessages_AndIsThreadSafe()
     {
         var feed = new ProgressFeed();
