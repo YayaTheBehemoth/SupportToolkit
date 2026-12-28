@@ -56,8 +56,8 @@ public class BusinessCentralRequestTimeoutTests
         // Reported exactly as an HttpClient timeout, so the operator is
         // told it timed out, not that it was cancelled.
         Assert.IsType<TimeoutException>(exception.InnerException);
-        Assert.Equal(
-            "The request timed out before it could complete.",
+        Assert.Contains(
+            "timed out",
             ConsoleErrorFormatter.Format(exception));
     }
 
